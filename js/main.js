@@ -25,7 +25,12 @@ import {
   saveHostedCampaign,
   lookupCampaignByInviteCode,
   joinCampaignByInviteCode,
-  subscribeToCampaignUpdates
+  subscribeToCampaignUpdates,
+  syncDiscordBotGuildData,
+  fetchCampaignChallenges,
+  createCampaignChallenge,
+  updateCampaignChallenge,
+  subscribeToChallengeUpdates
 } from "./supabaseClient.js";
 
 const store = new EditorStore();
@@ -128,6 +133,28 @@ const joinFactionInput = document.getElementById("join-faction-input");
 const btnCloseJoinModal = document.getElementById("btn-close-join-modal");
 const btnCancelJoinModal = document.getElementById("btn-cancel-join-modal");
 const btnConfirmJoinCampaign = document.getElementById("btn-confirm-join-campaign");
+
+const gmRoleConfigBoxEl = document.getElementById("gm-role-config-box");
+const btnSyncBotGuilds = document.getElementById("btn-sync-bot-guilds");
+const gmGuildSelect = document.getElementById("gm-guild-select");
+const gmGuildIdInput = document.getElementById("gm-guild-id-input");
+const gmServerRolesInput = document.getElementById("gm-server-roles-input");
+const gmRoleRegionMappingsEl = document.getElementById("gm-role-region-mappings");
+const btnSaveRoleConfig = document.getElementById("btn-save-role-config");
+
+const activeChallengesCountEl = document.getElementById("active-challenges-count");
+const btnOpenChallengeModal = document.getElementById("btn-open-challenge-modal");
+const roleEligibilityHintEl = document.getElementById("role-eligibility-hint");
+const challengesListEl = document.getElementById("challenges-list");
+
+const issueChallengeModalEl = document.getElementById("issue-challenge-modal");
+const btnCloseChallengeModal = document.getElementById("btn-close-challenge-modal");
+const btnCancelChallengeModal = document.getElementById("btn-cancel-challenge-modal");
+const chalAttackerRegionSelect = document.getElementById("chal-attacker-region");
+const chalOriginHexInput = document.getElementById("chal-origin-hex");
+const chalTargetHexInput = document.getElementById("chal-target-hex");
+const chalPhaseSelect = document.getElementById("chal-phase-select");
+const btnSubmitChallenge = document.getElementById("btn-submit-challenge");
 
 let statusTimer = null;
 
@@ -371,7 +398,6 @@ const renderer = new HexSvgRenderer(svgEl, {
       dragStroke.visitedKeys.clear();
       applyStrokeActionToHex(hexKey, store.mode);
     }
-    // Note: in Select mode, svgViewportEl pointerdown handles drag-to-pan vs click-to-select cleanly
   },
   onHexPointerEnter: (hexKey) => {
     if (!dragStroke.active) return;
@@ -713,7 +739,7 @@ function initPresetLists() {
 
 
 // ============================================================================
-// v3.0 Discord Auth, Campaign Hosting, Invite Links & Realtime Sync
+// v3.2 Discord Auth, Campaign Hosting, Invite Links & Realtime Sync
 // ============================================================================
 let unsubscribeRealtime = null;
 let pendingInviteCode = new URLSearchParams(window.location.search).get("join")?.trim() || "";
@@ -820,13 +846,41 @@ function renderAuthAndCampaignHub() {
 
     campMemberCountEl.textContent = String(store.campaignMembers.length);
     campMemberListEl.innerHTML = "";
+    const isGM = store.getActiveRole() === "organizer";
     for (const m of store.campaignMembers) {
       const li = document.createElement("li");
+      li.className = "member-row-item";
+
+      const topRow = document.createElement("div");
+      topRow.className = "member-row-top";
       const left = document.createElement("span");
       const tag = m.role === "organizer" ? "👑 " : "";
-      const sub = m.alliance ? ` (${m.alliance})` : "";
-      left.textContent = `${tag}${m.discord_username}${sub}`;
-      li.appendChild(left);
+      const assignedRoles = Array.isArray(m.roles) && m.roles.length > 0 ? m.roles.join(", ") : (m.alliance || "No role");
+      left.textContent = `${tag}${m.discord_username} • ${assignedRoles}`;
+      topRow.appendChild(left);
+      li.appendChild(topRow);
+
+      if (isGM && Array.isArray(store.serverRoles) && store.serverRoles.length > 0) {
+        const pillsWrap = document.createElement("div");
+        pillsWrap.className = "member-role-pills";
+        const currentMemberRoles = Array.isArray(m.roles) ? m.roles : (m.alliance ? [m.alliance] : []);
+        for (const rName of store.serverRoles) {
+          const chip = document.createElement("button");
+          chip.type = "button";
+          const hasRole = currentMemberRoles.includes(rName);
+          chip.className = `role-assign-chip ${hasRole ? "active" : ""}`;
+          chip.textContent = rName;
+          chip.addEventListener("click", () => {
+            const nextRoles = hasRole
+              ? currentMemberRoles.filter((x) => x !== rName)
+              : [...currentMemberRoles, rName];
+            store.setMemberRoles(m.user_id, nextRoles);
+          });
+          pillsWrap.appendChild(chip);
+        }
+        li.appendChild(pillsWrap);
+      }
+
       campMemberListEl.appendChild(li);
     }
   }
@@ -838,7 +892,13 @@ async function activateHostedCampaign(campaignId) {
     unsubscribeRealtime = null;
   }
 
+  if (unsubscribeChallenges) {
+    unsubscribeChallenges();
+    unsubscribeChallenges = null;
+  }
+
   if (!campaignId) {
+    store.setChallenges([]);
     store.setActiveCampaign(null, [], null);
     setStatus("Switched to Local Scratchpad.", "info");
     return;
@@ -847,6 +907,10 @@ async function activateHostedCampaign(campaignId) {
   const { campaign, members } = await loadCampaignById(campaignId);
   const normalized = normalizeMapDocument(campaign.map_data);
   store.setActiveCampaign(campaign, members, normalized);
+  await refreshCampaignChallenges(campaign.id);
+  unsubscribeChallenges = subscribeToChallengeUpdates(campaign.id, async () => {
+    await refreshCampaignChallenges(campaign.id);
+  });
 
   unsubscribeRealtime = subscribeToCampaignUpdates(campaign.id, (updatedRow) => {
     if (store.hasUnsavedCloudChanges) return;
@@ -1051,6 +1115,380 @@ async function initAuthAndCampaigns() {
   });
 }
 
+
+let unsubscribeChallenges = null;
+
+function getRegionName(regionId) {
+  if (!regionId) return "Unclaimed";
+  const found = store.getRegions().find((r) => r.id === regionId);
+  return found ? found.name : regionId;
+}
+
+function renderRoleMappingConfig() {
+  const isOrganizer = store.activeCampaign && store.getActiveRole() === "organizer";
+  gmRoleConfigBoxEl.classList.toggle("hidden", !isOrganizer);
+  if (!isOrganizer) return;
+
+  if (document.activeElement !== gmGuildIdInput) {
+    gmGuildIdInput.value = store.discordGuildId || "";
+  }
+  if (document.activeElement !== gmServerRolesInput) {
+    gmServerRolesInput.value = (store.serverRoles || []).join(", ");
+  }
+
+  const regions = store.getRegions();
+  gmRoleRegionMappingsEl.innerHTML = "";
+  for (const roleName of store.serverRoles || []) {
+    const row = document.createElement("div");
+    row.className = "role-map-row";
+
+    const lbl = document.createElement("span");
+    lbl.className = "role-map-name";
+    lbl.textContent = `Role: ${roleName}`;
+
+    const sel = document.createElement("select");
+    sel.className = "input-control input-compact";
+    const noneOpt = document.createElement("option");
+    noneOpt.value = "";
+    noneOpt.textContent = "— No Region —";
+    sel.appendChild(noneOpt);
+
+    for (const reg of regions) {
+      const opt = document.createElement("option");
+      opt.value = reg.id;
+      opt.textContent = reg.name;
+      sel.appendChild(opt);
+    }
+    sel.value = store.roleRegionMap?.[roleName] || "";
+    sel.addEventListener("change", () => {
+      const nextMap = { ...store.roleRegionMap, [roleName]: sel.value };
+      store.setDiscordGuildConfig({ roleRegionMap: nextMap });
+    });
+
+    row.append(lbl, sel);
+    gmRoleRegionMappingsEl.appendChild(row);
+  }
+}
+
+let syncedDiscordGuilds = [];
+
+function renderGuildDropdown(guilds = []) {
+  const currentVal = store.discordGuildId || "";
+  gmGuildSelect.innerHTML = "";
+  const ph = document.createElement("option");
+  ph.value = "";
+  ph.textContent = guilds.length > 0 ? "— Select Discord Server —" : "— Click Sync Roles or enter Server ID —";
+  gmGuildSelect.appendChild(ph);
+
+  for (const g of guilds) {
+    const opt = document.createElement("option");
+    opt.value = g.id;
+    opt.textContent = `${g.name} (${g.id})`;
+    gmGuildSelect.appendChild(opt);
+  }
+  if (currentVal && [...gmGuildSelect.options].some((o) => o.value === currentVal)) {
+    gmGuildSelect.value = currentVal;
+  }
+}
+
+gmGuildSelect.addEventListener("change", async () => {
+  const chosenId = gmGuildSelect.value;
+  if (!chosenId) return;
+  gmGuildIdInput.value = chosenId;
+  store.setDiscordGuildConfig({ guildId: chosenId });
+  await runBotGuildSync(chosenId);
+});
+
+async function runBotGuildSync(explicitGuildId = "") {
+  try {
+    btnSyncBotGuilds.disabled = true;
+    setStatus("Syncing servers and roles via Mapageddon bot...", "info");
+    const guildIdToUse = (explicitGuildId || gmGuildIdInput.value || store.discordGuildId || "").trim();
+    const res = await syncDiscordBotGuildData({ guildId: guildIdToUse });
+    if (!res) {
+      setStatus("Could not reach discord-guild-roles Edge Function yet. You can still set roles manually.", "info");
+      return;
+    }
+    if (Array.isArray(res.guilds)) {
+      syncedDiscordGuilds = res.guilds;
+      renderGuildDropdown(syncedDiscordGuilds);
+    }
+    const nextGuildId = res.guildId || guildIdToUse;
+    const nextRoles = Array.isArray(res.serverRoles) && res.serverRoles.length > 0
+      ? res.serverRoles
+      : store.serverRoles;
+    const nextMap = { ...(store.roleRegionMap || {}) };
+    for (const rName of nextRoles) {
+      if (!(rName in nextMap)) {
+        const slug = rName.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+        if (store.getRegions().some((reg) => reg.id === slug)) {
+          nextMap[rName] = slug;
+        } else {
+          nextMap[rName] = "";
+        }
+      }
+    }
+    store.setDiscordGuildConfig({
+      guildId: nextGuildId,
+      serverRoles: nextRoles,
+      roleRegionMap: nextMap
+    });
+    if (Array.isArray(res.roles) && res.roles.length > 0 && store.user) {
+      store.setMemberRoles(store.user.id, res.roles);
+    }
+    renderGuildDropdown(syncedDiscordGuilds);
+    setStatus(`Synced ${nextRoles.length} server roles from Discord!`, "success");
+  } catch (err) {
+    setStatus(err.message || "Bot role sync failed.", "error");
+  } finally {
+    btnSyncBotGuilds.disabled = false;
+  }
+}
+
+btnSyncBotGuilds.addEventListener("click", () => runBotGuildSync());
+
+btnSaveRoleConfig.addEventListener("click", () => {
+  const parsedRoles = (gmServerRolesInput.value || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const nextMap = {};
+  for (const r of parsedRoles) {
+    if (store.roleRegionMap?.[r]) {
+      nextMap[r] = store.roleRegionMap[r];
+    }
+  }
+  store.setDiscordGuildConfig({
+    guildId: gmGuildIdInput.value.trim(),
+    serverRoles: parsedRoles,
+    roleRegionMap: nextMap
+  });
+  setStatus("Saved Discord server role mapping.", "success");
+});
+
+function renderChallengesPanel() {
+  const isHosted = Boolean(store.activeCampaign && store.user);
+  const eligibleRegionIds = store.getEligibleRegionIdsForUser();
+  const canIssueAny = isHosted && eligibleRegionIds.length > 0;
+
+  btnOpenChallengeModal.disabled = !canIssueAny;
+  btnOpenChallengeModal.title = canIssueAny
+    ? "Issue a territory challenge for your role's region"
+    : "Requires a hosted campaign and a mapped server role";
+
+  if (!isHosted) {
+    roleEligibilityHintEl.textContent = "Sign in & load a hosted campaign to issue or answer challenges.";
+  } else if (store.getActiveRole() === "organizer") {
+    roleEligibilityHintEl.textContent = "GM mode: you can issue or answer challenges across any mapped role/region.";
+  } else if (eligibleRegionIds.length > 0) {
+    const names = eligibleRegionIds.map(getRegionName).join(", ");
+    roleEligibilityHintEl.textContent = `Eligible via server role for: ${names}.`;
+  } else {
+    roleEligibilityHintEl.textContent = "No eligible role assigned yet. Ask the GM to assign your Discord server role.";
+  }
+
+  const list = store.challenges || [];
+  activeChallengesCountEl.textContent = String(list.length);
+  challengesListEl.innerHTML = "";
+
+  if (!isHosted) {
+    challengesListEl.innerHTML = '<p class="muted">No active hosted campaign.</p>';
+    return;
+  }
+
+  if (list.length === 0) {
+    challengesListEl.innerHTML = '<p class="muted">No challenges issued yet.</p>';
+    return;
+  }
+
+  for (const chal of list) {
+    const card = document.createElement("div");
+    card.className = "challenge-card";
+
+    const top = document.createElement("div");
+    top.className = "challenge-card-header";
+    const statusPill = document.createElement("span");
+    statusPill.className = `pill ${chal.status === "OPEN" ? "active" : ""}`;
+    statusPill.textContent = chal.status || "OPEN";
+    const phaseSpan = document.createElement("span");
+    phaseSpan.className = "challenge-meta";
+    phaseSpan.textContent = `Phase ${chal.phase || 1}`;
+    top.append(statusPill, phaseSpan);
+
+    const matchup = document.createElement("div");
+    matchup.className = "challenge-matchup";
+    matchup.textContent = `${getRegionName(chal.attacker_region_id)} [${chal.origin_hex}] → ${getRegionName(chal.target_region_id)} [${chal.target_hex}]`;
+
+    const meta = document.createElement("div");
+    meta.className = "challenge-meta";
+    const defText = chal.defender_name ? ` • Defender: ${chal.defender_name}` : " • Awaiting Defender";
+    meta.textContent = `By ${chal.attacker_name || "Commander"}${defText}`;
+
+    card.append(top, matchup, meta);
+
+    if (chal.status === "OPEN" && store.canAnswerChallenge(chal)) {
+      const actions = document.createElement("div");
+      actions.className = "challenge-actions";
+
+      if (!chal.defender_user_id) {
+        const answerBtn = document.createElement("button");
+        answerBtn.type = "button";
+        answerBtn.className = "btn btn-discord btn-sm";
+        answerBtn.textContent = "Answer Challenge";
+        answerBtn.addEventListener("click", async () => {
+          try {
+            const profile = store.userProfile || extractDiscordProfile(store.user);
+            await updateCampaignChallenge(chal.id, {
+              defender_user_id: store.user.id,
+              defender_name: profile?.username || "Defender"
+            });
+            await refreshCampaignChallenges(store.activeCampaign.id);
+            setStatus(`You stepped up to defend [${chal.target_hex}]!`, "success");
+          } catch (err) {
+            setStatus(err.message || "Could not answer challenge.", "error");
+          }
+        });
+        actions.appendChild(answerBtn);
+      }
+
+      const attWinBtn = document.createElement("button");
+      attWinBtn.type = "button";
+      attWinBtn.className = "btn btn-secondary btn-sm";
+      attWinBtn.textContent = `Attacker Wins (${chal.target_hex})`;
+      attWinBtn.addEventListener("click", async () => {
+        try {
+          if (store.map.hexes[chal.target_hex] && chal.attacker_region_id) {
+            store.setHexControl(chal.target_hex, chal.attacker_region_id);
+          }
+          await updateCampaignChallenge(chal.id, {
+            status: "RESOLVED",
+            winner_side: "attacker"
+          });
+          if (store.activeCampaign) {
+            await saveHostedCampaign(store.activeCampaign.id, { mapData: store.map });
+          }
+          await refreshCampaignChallenges(store.activeCampaign.id);
+          setStatus(`Resolved: Attacker claimed ${chal.target_hex}.`, "success");
+        } catch (err) {
+          setStatus(err.message || "Could not resolve challenge.", "error");
+        }
+      });
+
+      const defWinBtn = document.createElement("button");
+      defWinBtn.type = "button";
+      defWinBtn.className = "btn btn-secondary btn-sm";
+      defWinBtn.textContent = `Defender Wins (${chal.origin_hex})`;
+      defWinBtn.addEventListener("click", async () => {
+        try {
+          if (store.map.hexes[chal.origin_hex] && chal.target_region_id) {
+            store.setHexControl(chal.origin_hex, chal.target_region_id);
+          }
+          await updateCampaignChallenge(chal.id, {
+            status: "RESOLVED",
+            winner_side: "defender"
+          });
+          if (store.activeCampaign) {
+            await saveHostedCampaign(store.activeCampaign.id, { mapData: store.map });
+          }
+          await refreshCampaignChallenges(store.activeCampaign.id);
+          setStatus(`Resolved: Defender held ${chal.target_hex} / took ${chal.origin_hex}.`, "success");
+        } catch (err) {
+          setStatus(err.message || "Could not resolve challenge.", "error");
+        }
+      });
+
+      actions.append(attWinBtn, defWinBtn);
+      card.appendChild(actions);
+    }
+
+    challengesListEl.appendChild(card);
+  }
+}
+
+async function refreshCampaignChallenges(campaignId) {
+  if (!campaignId) {
+    store.setChallenges([]);
+    return;
+  }
+  const rows = await fetchCampaignChallenges(campaignId);
+  store.setChallenges(rows);
+}
+
+function openIssueChallengeModal() {
+  const eligibleIds = store.getEligibleRegionIdsForUser();
+  if (!store.activeCampaign || eligibleIds.length === 0) return;
+
+  chalAttackerRegionSelect.innerHTML = "";
+  for (const regId of eligibleIds) {
+    const opt = document.createElement("option");
+    opt.value = regId;
+    opt.textContent = getRegionName(regId);
+    chalAttackerRegionSelect.appendChild(opt);
+  }
+
+  const selKey = store.selectedHexKey || "00,00";
+  const selHex = store.map.hexes[selKey];
+  if (selHex && store.canIssueChallengeForRegion(selHex.state?.control)) {
+    chalOriginHexInput.value = selHex.key;
+    chalTargetHexInput.value = "";
+  } else {
+    chalOriginHexInput.value = "";
+    chalTargetHexInput.value = selHex ? selHex.key : "";
+  }
+
+  chalPhaseSelect.value = String(store.activeCampaign.phase || 1);
+  issueChallengeModalEl.classList.remove("hidden");
+}
+
+function closeIssueChallengeModal() {
+  issueChallengeModalEl.classList.add("hidden");
+}
+
+btnOpenChallengeModal.addEventListener("click", openIssueChallengeModal);
+btnCloseChallengeModal.addEventListener("click", closeIssueChallengeModal);
+btnCancelChallengeModal.addEventListener("click", closeIssueChallengeModal);
+
+btnSubmitChallenge.addEventListener("click", async () => {
+  if (!store.activeCampaign || !store.user) return;
+  const attackerRegionId = chalAttackerRegionSelect.value;
+  if (!store.canIssueChallengeForRegion(attackerRegionId)) {
+    setStatus("Your current server role is not mapped to this region.", "error");
+    return;
+  }
+
+  const originHex = (chalOriginHexInput.value || "").trim();
+  const targetHex = (chalTargetHexInput.value || "").trim();
+  if (!originHex || !targetHex) {
+    setStatus("Enter both an Origin Hex and a Target Hex.", "error");
+    return;
+  }
+
+  const targetRegionId = store.map.hexes[targetHex]?.state?.control || "";
+  const profile = store.userProfile || extractDiscordProfile(store.user);
+
+  try {
+    btnSubmitChallenge.disabled = true;
+    await createCampaignChallenge({
+      campaign_id: store.activeCampaign.id,
+      attacker_user_id: store.user.id,
+      attacker_name: profile?.username || "Challenger",
+      attacker_region_id: attackerRegionId,
+      target_region_id: targetRegionId,
+      origin_hex: originHex,
+      target_hex: targetHex,
+      phase: Number.parseInt(chalPhaseSelect.value, 10) || 1,
+      status: "OPEN"
+    });
+    closeIssueChallengeModal();
+    await refreshCampaignChallenges(store.activeCampaign.id);
+    setStatus(`Challenge posted: [${originHex}] → [${targetHex}]!`, "success");
+  } catch (err) {
+    setStatus(err.message || "Could not post challenge.", "error");
+  } finally {
+    btnSubmitChallenge.disabled = false;
+  }
+});
+
 // Render Inspector Panel
 function renderInspector() {
   const key = store.selectedHexKey;
@@ -1176,6 +1614,8 @@ function syncUI() {
   }
 
   renderAuthAndCampaignHub();
+  renderRoleMappingConfig();
+  renderChallengesPanel();
   renderRegionControls();
   renderOverlayControls();
   renderer.render(store.map, store.presetPack, store.selectedHexKey, store.overlays);

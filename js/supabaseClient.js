@@ -1,5 +1,5 @@
 /**
- * Supabase client & Campaign Hosting service for Mapageddon GxG v3.0.
+ * Supabase client & Campaign Hosting service for Mapageddon GxG v3.2.
  * Uses ESM bundle from jsDelivr so zero build step is needed on GitHub Pages.
  */
 
@@ -283,6 +283,103 @@ export function subscribeToCampaignUpdates(campaignId, onRemoteCampaignUpdate) {
       (payload) => {
         if (payload?.new) {
           onRemoteCampaignUpdate(payload.new);
+        }
+      }
+    )
+    .subscribe();
+
+  return () => {
+    supabase.removeChannel(channel);
+  };
+}
+
+
+export async function syncDiscordBotGuildData({ guildId = "", discordUserId = "" } = {}) {
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const userAccessToken = sessionData?.session?.provider_token || "";
+    const meta = sessionData?.session?.user?.user_metadata || {};
+    const resolvedDiscordId = String(
+      discordUserId || meta.provider_id || meta.sub || ""
+    ).trim();
+
+    const { data, error } = await supabase.functions.invoke("discord-guild-roles", {
+      body: {
+        guildId: String(guildId || "").trim(),
+        discordUserId: resolvedDiscordId,
+        userAccessToken
+      }
+    });
+    if (error) {
+      throw new Error(error.message || "Edge function discord-guild-roles failed.");
+    }
+    return data || null;
+  } catch (err) {
+    console.warn("Discord bot guild sync warning:", err);
+    return null;
+  }
+}
+
+export async function fetchDiscordGuildRoles({ guildId, discordUserId }) {
+  const res = await syncDiscordBotGuildData({ guildId, discordUserId });
+  if (Array.isArray(res?.roles)) {
+    return res.roles;
+  }
+  return null;
+}
+
+export async function fetchCampaignChallenges(campaignId) {
+  if (!campaignId) return [];
+  const { data, error } = await supabase
+    .from("challenges")
+    .select("*")
+    .eq("campaign_id", campaignId)
+    .order("created_at", { ascending: false });
+
+  if (error) throw error;
+  return data || [];
+}
+
+export async function createCampaignChallenge(payload) {
+  const { data, error } = await supabase
+    .from("challenges")
+    .insert(payload)
+    .select("*")
+    .single();
+
+  if (error) throw error;
+  return data;
+}
+
+export async function updateCampaignChallenge(challengeId, patch) {
+  const { data, error } = await supabase
+    .from("challenges")
+    .update({
+      ...patch,
+      updated_at: new Date().toISOString()
+    })
+    .eq("id", challengeId)
+    .select("*")
+    .single();
+
+  if (error) throw error;
+  return data;
+}
+
+export function subscribeToChallengeUpdates(campaignId, onChallengeChange) {
+  const channel = supabase
+    .channel(`challenges_${campaignId}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "challenges",
+        filter: `campaign_id=eq.${campaignId}`
+      },
+      (payload) => {
+        if (onChallengeChange) {
+          onChallengeChange(payload);
         }
       }
     )
