@@ -140,13 +140,14 @@ export class HexSvgRenderer {
     const showCoordinates = overlays.coordinates !== false;
     const showFeatureLabels = Boolean(overlays.featureLabels);
     const showTerritories = Boolean(overlays.territories);
+    const showRegionLabels = overlays.regionLabels !== false;
     const showContested = Boolean(overlays.contested);
     const regions = mapDoc.metadata?.regions || [];
 
     this.layers.coordinates.style.display = showCoordinates ? "" : "none";
     this.layers.featureLabels.style.display = showFeatureLabels ? "" : "none";
     this.layers.territories.style.display = showTerritories ? "" : "none";
-    this.layers.regionLabels.style.display = showTerritories ? "" : "none";
+    this.layers.regionLabels.style.display = showRegionLabels ? "" : "none";
     this.layers.contested.style.display = showContested ? "" : "none";
 
     // Clear selection & region label layers before redrawing
@@ -233,8 +234,8 @@ export class HexSvgRenderer {
       }
     }
 
-    // Centered Region Labels in top #layer-region-labels
-    if (showTerritories) {
+    // Centered Region Labels in top #layer-region-labels (independent toggle for view & PNG export)
+    if (showRegionLabels) {
       const placements = computeRegionLabelPlacements(mapDoc, regions);
       for (const item of placements) {
         const textEl = document.createElementNS(SVG_NS, "text");

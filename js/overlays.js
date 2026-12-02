@@ -20,7 +20,14 @@ export const OVERLAY_REGISTRY = [
   {
     id: "territories",
     label: "Territory / Region Highlights",
-    description: "Highlight custom region colors & centered region names.",
+    description: "Highlight custom region colors & borders on hexes.",
+    defaultView: true,
+    defaultExport: false
+  },
+  {
+    id: "regionLabels",
+    label: "Region Name Labels",
+    description: "Display centered region titles over highlighted territories.",
     defaultView: true,
     defaultExport: false
   },

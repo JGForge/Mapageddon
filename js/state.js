@@ -26,6 +26,13 @@ export class EditorStore {
     this.activeTerrainId = "ash_wastes";
     this.activeFeaturePresetId = "hive";
     this.selectedHexKey = /** @type {string|null} */ ("00,00");
+    this.user = null;
+    this.userProfile = null;
+    this.campaigns = [];
+    this.activeCampaign = null;
+    this.campaignMembers = [];
+    this.isSavingCloud = false;
+    this.hasUnsavedCloudChanges = false;
     this.overlays = this.#loadInitialOverlays();
     this.map = this.#loadInitialMap();
     this.#ensureRegionsInitialized();
@@ -125,6 +132,7 @@ export class EditorStore {
   }
 
   createRegion(name, color = "#4f9cf9") {
+    if (this.activeCampaign) this.hasUnsavedCloudChanges = true;
     const trimmed = String(name || "").trim();
     if (!trimmed) {
       throw new Error("Enter a region name first.");
@@ -150,6 +158,7 @@ export class EditorStore {
   }
 
   updateRegion(regionId, { name, color }) {
+    if (this.activeCampaign) this.hasUnsavedCloudChanges = true;
     const regions = this.getRegions();
     const target = regions.find((r) => r.id === regionId);
     if (!target) return;
@@ -164,6 +173,7 @@ export class EditorStore {
   }
 
   deleteRegion(regionId) {
+    if (this.activeCampaign) this.hasUnsavedCloudChanges = true;
     const regions = this.getRegions();
     this.map.metadata.regions = regions.filter((r) => r.id !== regionId);
     for (const hex of Object.values(this.map.hexes)) {
@@ -217,12 +227,14 @@ export class EditorStore {
   }
 
   setMapTitle(title) {
+    if (this.activeCampaign) this.hasUnsavedCloudChanges = true;
     this.map.title = title;
     this.map.updatedAt = new Date().toISOString();
     this.notify();
   }
 
   setHexTerrain(hexKey, terrainId) {
+    if (this.activeCampaign) this.hasUnsavedCloudChanges = true;
     const hex = this.map.hexes[hexKey];
     if (!hex) return;
     hex.terrain = terrainId;
@@ -231,6 +243,7 @@ export class EditorStore {
   }
 
   addHexFeature(hexKey, featurePresetId) {
+    if (this.activeCampaign) this.hasUnsavedCloudChanges = true;
     const hex = this.map.hexes[hexKey];
     const preset = getFeaturePreset(featurePresetId, this.presetPack);
     if (!hex || !preset) return;
@@ -249,6 +262,7 @@ export class EditorStore {
   }
 
   renameHexFeature(hexKey, featureId, nextName) {
+    if (this.activeCampaign) this.hasUnsavedCloudChanges = true;
     const hex = this.map.hexes[hexKey];
     if (!hex) return;
     const feat = hex.features.find((f) => f.id === featureId);
@@ -259,6 +273,7 @@ export class EditorStore {
   }
 
   removeHexFeature(hexKey, featureId) {
+    if (this.activeCampaign) this.hasUnsavedCloudChanges = true;
     const hex = this.map.hexes[hexKey];
     if (!hex) return;
     hex.features = hex.features.filter((f) => f.id !== featureId);
@@ -267,6 +282,7 @@ export class EditorStore {
   }
 
   toggleHexRevealed(hexKey) {
+    if (this.activeCampaign) this.hasUnsavedCloudChanges = true;
     const hex = this.map.hexes[hexKey];
     if (!hex) return;
     hex.state.revealed = !hex.state.revealed;
@@ -275,6 +291,7 @@ export class EditorStore {
   }
 
   toggleHexContested(hexKey) {
+    if (this.activeCampaign) this.hasUnsavedCloudChanges = true;
     const hex = this.map.hexes[hexKey];
     if (!hex) return;
     hex.state.contested = !hex.state.contested;
@@ -283,6 +300,7 @@ export class EditorStore {
   }
 
   setHexControl(hexKey, controlValue) {
+    if (this.activeCampaign) this.hasUnsavedCloudChanges = true;
     const hex = this.map.hexes[hexKey];
     if (!hex) return;
     hex.state.control = controlValue ? String(controlValue) : null;
@@ -291,6 +309,7 @@ export class EditorStore {
   }
 
   setAllFogRevealed(revealed) {
+    if (this.activeCampaign) this.hasUnsavedCloudChanges = true;
     for (const hex of Object.values(this.map.hexes)) {
       hex.state.revealed = Boolean(revealed);
     }
@@ -299,6 +318,7 @@ export class EditorStore {
   }
 
   updateHexNotes(hexKey, { gmNotes, playerNotes }) {
+    if (this.activeCampaign) this.hasUnsavedCloudChanges = true;
     const hex = this.map.hexes[hexKey];
     if (!hex) return;
     if (typeof gmNotes === "string") {
@@ -312,6 +332,7 @@ export class EditorStore {
   }
 
   resizeGrid(newWidth, newHeight) {
+    if (this.activeCampaign) this.hasUnsavedCloudChanges = true;
     const w = Number.parseInt(newWidth, 10);
     const h = Number.parseInt(newHeight, 10);
     if (
@@ -332,8 +353,56 @@ export class EditorStore {
     this.notify();
   }
 
+
+  setAuthSession(user, profile) {
+    this.user = user || null;
+    this.userProfile = profile || null;
+    if (!user) {
+      this.campaigns = [];
+      this.activeCampaign = null;
+      this.campaignMembers = [];
+      this.hasUnsavedCloudChanges = false;
+    }
+    this.notify();
+  }
+
+  setCampaignList(campaigns) {
+    this.campaigns = Array.isArray(campaigns) ? campaigns : [];
+    this.notify();
+  }
+
+  setActiveCampaign(campaignRow, members = [], normalizedMapDoc = null) {
+    this.activeCampaign = campaignRow || null;
+    this.campaignMembers = Array.isArray(members) ? members : [];
+    this.hasUnsavedCloudChanges = false;
+    if (normalizedMapDoc) {
+      this.map = normalizedMapDoc;
+      this.#ensureRegionsInitialized();
+      if (!this.activeRegionId || !this.getRegions().some((r) => r.id === this.activeRegionId)) {
+        this.activeRegionId = this.getRegions()[0]?.id || "";
+      }
+      if (this.selectedHexKey && !this.map.hexes[this.selectedHexKey]) {
+        this.selectedHexKey = this.map.hexes["00,00"] ? "00,00" : null;
+      }
+    }
+    this.notify();
+  }
+
+  getActiveRole() {
+    if (!this.activeCampaign || !this.user) return "local";
+    if (this.activeCampaign.owner_id === this.user.id) return "organizer";
+    const mem = this.campaignMembers.find((m) => m.user_id === this.user.id);
+    return mem?.role || "player";
+  }
+
+  canEditMap() {
+    const role = this.getActiveRole();
+    return role === "local" || role === "organizer";
+  }
+
   replaceMap(newMap) {
     this.map = newMap;
+    if (this.activeCampaign) this.hasUnsavedCloudChanges = true;
     this.#ensureRegionsInitialized();
     if (!this.activeRegionId || !this.getRegions().some((r) => r.id === this.activeRegionId)) {
       this.activeRegionId = this.getRegions()[0]?.id || "";

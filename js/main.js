@@ -11,8 +11,22 @@ import { analyzeGridResize } from "./map.js";
 import {
   exportMapToJsonFile,
   exportMapToPngFile,
-  importMapFromJsonFile
+  importMapFromJsonFile,
+  normalizeMapDocument
 } from "./exportImport.js";
+import {
+  supabase,
+  signInWithDiscord,
+  signOutUser,
+  extractDiscordProfile,
+  fetchUserCampaigns,
+  loadCampaignById,
+  createHostedCampaign,
+  saveHostedCampaign,
+  lookupCampaignByInviteCode,
+  joinCampaignByInviteCode,
+  subscribeToCampaignUpdates
+} from "./supabaseClient.js";
 
 const store = new EditorStore();
 
@@ -78,6 +92,42 @@ const btnConfirmPngExport = document.getElementById("btn-confirm-png-export");
 const btnPngPresetClean = document.getElementById("btn-png-preset-clean");
 const btnPngPresetMatchView = document.getElementById("btn-png-preset-match-view");
 const btnPngPresetAll = document.getElementById("btn-png-preset-all");
+
+// v3.0 Auth & Campaign Hosting DOM References
+const authBarEl = document.getElementById("auth-bar");
+const btnOpenHostModal = document.getElementById("btn-open-host-modal");
+const btnSaveCloud = document.getElementById("btn-save-cloud");
+const campLoggedOutEl = document.getElementById("campaign-hub-logged-out");
+const campLoggedInEl = document.getElementById("campaign-hub-logged-in");
+const campSwitcherSelect = document.getElementById("campaign-switcher-select");
+const activeCampCardEl = document.getElementById("active-campaign-card");
+const campRoleBadgeEl = document.getElementById("camp-role-badge");
+const campInviteCodeEl = document.getElementById("camp-invite-code");
+const btnCopyInviteLink = document.getElementById("btn-copy-invite-link");
+const btnCopyDiscordInvite = document.getElementById("btn-copy-discord-invite");
+const campMemberCountEl = document.getElementById("camp-member-count");
+const campMemberListEl = document.getElementById("camp-member-list");
+
+const hostModalEl = document.getElementById("host-campaign-modal");
+const hostTitleInput = document.getElementById("host-campaign-title");
+const hostPhaseSelect = document.getElementById("host-campaign-phase");
+const hostAllianceInput = document.getElementById("host-organizer-alliance");
+const hostFactionInput = document.getElementById("host-organizer-faction");
+const btnCloseHostModal = document.getElementById("btn-close-host-modal");
+const btnCancelHostModal = document.getElementById("btn-cancel-host-modal");
+const btnConfirmHostCampaign = document.getElementById("btn-confirm-host-campaign");
+
+const joinModalEl = document.getElementById("join-campaign-modal");
+const joinCampNameEl = document.getElementById("join-camp-name");
+const joinCampMetaEl = document.getElementById("join-camp-meta");
+const joinAuthRequiredEl = document.getElementById("join-auth-required");
+const joinMemberFormEl = document.getElementById("join-member-form");
+const btnJoinDiscordLogin = document.getElementById("btn-join-discord-login");
+const joinAllianceInput = document.getElementById("join-alliance-input");
+const joinFactionInput = document.getElementById("join-faction-input");
+const btnCloseJoinModal = document.getElementById("btn-close-join-modal");
+const btnCancelJoinModal = document.getElementById("btn-cancel-join-modal");
+const btnConfirmJoinCampaign = document.getElementById("btn-confirm-join-campaign");
 
 let statusTimer = null;
 
@@ -314,7 +364,7 @@ const renderer = new HexSvgRenderer(svgEl, {
   onHexPointerDown: (hexKey, e) => {
     if (e.button !== 0 || spacePressed) return;
 
-    if (store.mode === "paint" || store.mode === "feature" || store.mode === "region") {
+    if ((store.mode === "paint" || store.mode === "feature" || store.mode === "region") && store.canEditMap()) {
       e.preventDefault();
       dragStroke.active = true;
       dragStroke.mode = store.mode;
@@ -661,6 +711,346 @@ function initPresetLists() {
   }
 }
 
+
+// ============================================================================
+// v3.0 Discord Auth, Campaign Hosting, Invite Links & Realtime Sync
+// ============================================================================
+let unsubscribeRealtime = null;
+let pendingInviteCode = new URLSearchParams(window.location.search).get("join")?.trim() || "";
+
+function buildInviteUrl(inviteCode) {
+  const url = new URL(window.location.href);
+  url.search = "";
+  url.hash = "";
+  url.searchParams.set("join", inviteCode);
+  return url.toString();
+}
+
+function renderAuthAndCampaignHub() {
+  // 1. Topbar Auth Bar
+  authBarEl.innerHTML = "";
+  if (!store.user) {
+    const loginBtn = document.createElement("button");
+    loginBtn.type = "button";
+    loginBtn.className = "btn btn-discord";
+    loginBtn.textContent = "Sign in with Discord";
+    loginBtn.addEventListener("click", async () => {
+      try {
+        await signInWithDiscord();
+      } catch (err) {
+        setStatus(err.message || "Discord sign-in failed.", "error");
+      }
+    });
+    authBarEl.appendChild(loginBtn);
+  } else {
+    const profile = store.userProfile || extractDiscordProfile(store.user);
+    const chip = document.createElement("div");
+    chip.className = "user-chip";
+    if (profile.avatar) {
+      const img = document.createElement("img");
+      img.src = profile.avatar;
+      img.alt = profile.username;
+      img.className = "user-avatar";
+      chip.appendChild(img);
+    }
+    const nameSpan = document.createElement("span");
+    nameSpan.textContent = profile.username;
+    chip.appendChild(nameSpan);
+
+    const logoutBtn = document.createElement("button");
+    logoutBtn.type = "button";
+    logoutBtn.className = "btn btn-secondary btn-sm";
+    logoutBtn.textContent = "Sign Out";
+    logoutBtn.addEventListener("click", async () => {
+      try {
+        if (unsubscribeRealtime) {
+          unsubscribeRealtime();
+          unsubscribeRealtime = null;
+        }
+        await signOutUser();
+        store.setAuthSession(null, null);
+        setStatus("Signed out.", "info");
+      } catch (err) {
+        setStatus(err.message || "Sign out failed.", "error");
+      }
+    });
+
+    authBarEl.append(chip, logoutBtn);
+  }
+
+  // 2. Save button visibility & dirty badge
+  const isOrganizer = store.activeCampaign && store.canEditMap();
+  btnSaveCloud.classList.toggle("hidden", !isOrganizer);
+  if (isOrganizer) {
+    btnSaveCloud.textContent = store.hasUnsavedCloudChanges ? "Save Campaign *" : "Saved ✓";
+  }
+
+  // 3. Left Sidebar Campaign Hub
+  if (!store.user) {
+    campLoggedOutEl.classList.remove("hidden");
+    campLoggedInEl.classList.add("hidden");
+    return;
+  }
+
+  campLoggedOutEl.classList.add("hidden");
+  campLoggedInEl.classList.remove("hidden");
+
+  campSwitcherSelect.innerHTML = "";
+  const localOpt = document.createElement("option");
+  localOpt.value = "";
+  localOpt.textContent = "Local Scratchpad (Offline)";
+  campSwitcherSelect.appendChild(localOpt);
+
+  for (const camp of store.campaigns) {
+    const opt = document.createElement("option");
+    opt.value = camp.id;
+    const roleTag = camp.role === "organizer" ? "GM" : "Player";
+    opt.textContent = `${camp.title} [${roleTag}]`;
+    campSwitcherSelect.appendChild(opt);
+  }
+  campSwitcherSelect.value = store.activeCampaign?.id || "";
+
+  if (!store.activeCampaign) {
+    activeCampCardEl.classList.add("hidden");
+  } else {
+    activeCampCardEl.classList.remove("hidden");
+    const role = store.getActiveRole();
+    campRoleBadgeEl.textContent = role === "organizer" ? "Organizer (GM)" : "Player (View)";
+    campInviteCodeEl.textContent = store.activeCampaign.invite_code;
+
+    campMemberCountEl.textContent = String(store.campaignMembers.length);
+    campMemberListEl.innerHTML = "";
+    for (const m of store.campaignMembers) {
+      const li = document.createElement("li");
+      const left = document.createElement("span");
+      const tag = m.role === "organizer" ? "👑 " : "";
+      const sub = m.alliance ? ` (${m.alliance})` : "";
+      left.textContent = `${tag}${m.discord_username}${sub}`;
+      li.appendChild(left);
+      campMemberListEl.appendChild(li);
+    }
+  }
+}
+
+async function activateHostedCampaign(campaignId) {
+  if (unsubscribeRealtime) {
+    unsubscribeRealtime();
+    unsubscribeRealtime = null;
+  }
+
+  if (!campaignId) {
+    store.setActiveCampaign(null, [], null);
+    setStatus("Switched to Local Scratchpad.", "info");
+    return;
+  }
+
+  const { campaign, members } = await loadCampaignById(campaignId);
+  const normalized = normalizeMapDocument(campaign.map_data);
+  store.setActiveCampaign(campaign, members, normalized);
+
+  unsubscribeRealtime = subscribeToCampaignUpdates(campaign.id, (updatedRow) => {
+    if (store.hasUnsavedCloudChanges) return;
+    try {
+      const remoteDoc = normalizeMapDocument(updatedRow.map_data);
+      store.setActiveCampaign(updatedRow, store.campaignMembers, remoteDoc);
+      setStatus(`Synced live map update from Organizer.`, "info");
+    } catch (e) {
+      console.warn("Failed to apply realtime map update:", e);
+    }
+  });
+
+  setStatus(`Loaded campaign "${campaign.title}".`, "success");
+}
+
+campSwitcherSelect.addEventListener("change", async (e) => {
+  try {
+    await activateHostedCampaign(e.target.value);
+  } catch (err) {
+    setStatus(err.message || "Could not switch campaign.", "error");
+  }
+});
+
+btnCopyInviteLink.addEventListener("click", async () => {
+  if (!store.activeCampaign) return;
+  const link = buildInviteUrl(store.activeCampaign.invite_code);
+  try {
+    await navigator.clipboard.writeText(link);
+    setStatus("Invite link copied to clipboard!", "success");
+  } catch {
+    window.prompt("Copy this campaign invite link:", link);
+  }
+});
+
+btnCopyDiscordInvite.addEventListener("click", async () => {
+  if (!store.activeCampaign) return;
+  const link = buildInviteUrl(store.activeCampaign.invite_code);
+  const msg = `⚔️ **Join the ${store.activeCampaign.title} Crusade Campaign!**
+Click here to sign in with Discord and claim your alliance on the live hex map:
+${link}`;
+  try {
+    await navigator.clipboard.writeText(msg);
+    setStatus("Formatted Discord invite message copied!", "success");
+  } catch {
+    window.prompt("Copy this Discord invite post:", msg);
+  }
+});
+
+btnOpenHostModal.addEventListener("click", async () => {
+  if (!store.user) {
+    setStatus("Sign in with Discord first to host a campaign.", "info");
+    try {
+      await signInWithDiscord();
+    } catch (err) {
+      setStatus(err.message || "Discord sign-in failed.", "error");
+    }
+    return;
+  }
+  hostTitleInput.value = store.map.title || "Season 1: Armageddon";
+  hostModalEl.classList.remove("hidden");
+});
+
+function closeHostModal() {
+  hostModalEl.classList.add("hidden");
+}
+btnCloseHostModal.addEventListener("click", closeHostModal);
+btnCancelHostModal.addEventListener("click", closeHostModal);
+
+btnConfirmHostCampaign.addEventListener("click", async () => {
+  if (!store.user) return;
+  try {
+    btnConfirmHostCampaign.disabled = true;
+    setStatus("Creating hosted campaign...", "info");
+    const created = await createHostedCampaign({
+      user: store.user,
+      title: hostTitleInput.value,
+      phase: Number.parseInt(hostPhaseSelect.value, 10) || 1,
+      mapData: store.map,
+      organizerAlliance: hostAllianceInput.value,
+      organizerFaction: hostFactionInput.value
+    });
+    closeHostModal();
+    const list = await fetchUserCampaigns(store.user.id);
+    store.setCampaignList(list);
+    await activateHostedCampaign(created.id);
+    const link = buildInviteUrl(created.invite_code);
+    try {
+      await navigator.clipboard.writeText(link);
+      setStatus(`Campaign hosted! Invite link copied: ${created.invite_code}`, "success");
+    } catch {
+      setStatus(`Campaign hosted! Invite code: ${created.invite_code}`, "success");
+    }
+  } catch (err) {
+    setStatus(err.message || "Failed to host campaign.", "error");
+  } finally {
+    btnConfirmHostCampaign.disabled = false;
+  }
+});
+
+btnSaveCloud.addEventListener("click", async () => {
+  if (!store.activeCampaign || !store.canEditMap()) return;
+  try {
+    btnSaveCloud.disabled = true;
+    setStatus("Saving campaign to cloud...", "info");
+    const updated = await saveHostedCampaign(store.activeCampaign.id, {
+      title: store.map.title,
+      mapData: store.map
+    });
+    store.setActiveCampaign(updated, store.campaignMembers, null);
+    const list = await fetchUserCampaigns(store.user.id);
+    store.setCampaignList(list);
+    setStatus("Campaign saved & synced to all players!", "success");
+  } catch (err) {
+    setStatus(err.message || "Failed to save campaign.", "error");
+  } finally {
+    btnSaveCloud.disabled = false;
+  }
+});
+
+// Invite Link (?join=CODE) flow
+async function checkPendingInviteLink() {
+  if (!pendingInviteCode) return;
+  try {
+    const camp = await lookupCampaignByInviteCode(pendingInviteCode);
+    joinCampNameEl.textContent = camp.title;
+    joinCampMetaEl.textContent = `Invite Code: ${camp.invite_code} • Phase ${camp.phase}`;
+    joinAuthRequiredEl.classList.toggle("hidden", Boolean(store.user));
+    joinMemberFormEl.classList.toggle("hidden", !store.user);
+    btnConfirmJoinCampaign.classList.toggle("hidden", !store.user);
+    joinModalEl.classList.remove("hidden");
+  } catch (err) {
+    setStatus(err.message || "Invalid invite link.", "error");
+  }
+}
+
+function closeJoinModal() {
+  joinModalEl.classList.add("hidden");
+  const cleanUrl = new URL(window.location.href);
+  cleanUrl.searchParams.delete("join");
+  window.history.replaceState({}, "", cleanUrl.toString());
+  pendingInviteCode = "";
+}
+
+btnCloseJoinModal.addEventListener("click", closeJoinModal);
+btnCancelJoinModal.addEventListener("click", closeJoinModal);
+btnJoinDiscordLogin.addEventListener("click", async () => {
+  try {
+    await signInWithDiscord();
+  } catch (err) {
+    setStatus(err.message || "Discord sign-in failed.", "error");
+  }
+});
+
+btnConfirmJoinCampaign.addEventListener("click", async () => {
+  if (!store.user || !pendingInviteCode) return;
+  try {
+    btnConfirmJoinCampaign.disabled = true;
+    const joined = await joinCampaignByInviteCode({
+      user: store.user,
+      inviteCode: pendingInviteCode,
+      alliance: joinAllianceInput.value,
+      factionName: joinFactionInput.value
+    });
+    closeJoinModal();
+    const list = await fetchUserCampaigns(store.user.id);
+    store.setCampaignList(list);
+    await activateHostedCampaign(joined.id);
+    setStatus(`Joined campaign "${joined.title}"!`, "success");
+  } catch (err) {
+    setStatus(err.message || "Could not join campaign.", "error");
+  } finally {
+    btnConfirmJoinCampaign.disabled = false;
+  }
+});
+
+async function initAuthAndCampaigns() {
+  const { data } = await supabase.auth.getSession();
+  const user = data?.session?.user || null;
+  if (user) {
+    store.setAuthSession(user, extractDiscordProfile(user));
+    try {
+      const list = await fetchUserCampaigns(user.id);
+      store.setCampaignList(list);
+    } catch (err) {
+      console.warn("Could not load campaigns:", err);
+    }
+  }
+  await checkPendingInviteLink();
+
+  supabase.auth.onAuthStateChange(async (_event, session) => {
+    const nextUser = session?.user || null;
+    store.setAuthSession(nextUser, extractDiscordProfile(nextUser));
+    if (nextUser) {
+      try {
+        const list = await fetchUserCampaigns(nextUser.id);
+        store.setCampaignList(list);
+      } catch (err) {
+        console.warn("Could not load campaigns on auth change:", err);
+      }
+      await checkPendingInviteLink();
+    }
+  });
+}
+
 // Render Inspector Panel
 function renderInspector() {
   const key = store.selectedHexKey;
@@ -785,6 +1175,7 @@ function syncUI() {
     btn.classList.toggle("selected", btn.dataset.featureId === store.activeFeaturePresetId);
   }
 
+  renderAuthAndCampaignHub();
   renderRegionControls();
   renderOverlayControls();
   renderer.render(store.map, store.presetPack, store.selectedHexKey, store.overlays);
@@ -936,6 +1327,7 @@ try {
     }
   });
   syncUI();
+  initAuthAndCampaigns();
 } catch (err) {
   console.error("Startup error:", err);
   setStatus(`Startup error: ${err.message}`, "error");

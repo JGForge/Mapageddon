@@ -13,7 +13,7 @@ import {
 import { getDefaultExportOverlays } from "./overlays.js";
 
 const APP_NAME = "Mapageddon GxG";
-const APP_VERSION = "2.4.0";
+const APP_VERSION = "3.0.0";
 
 function slugifyTitle(title) {
   return (title || "mapageddon-sector")
@@ -157,22 +157,17 @@ export async function exportMapToPngFile({
   }
 }
 
-export async function importMapFromJsonFile(file) {
-  const text = await file.text();
-  let parsed;
 
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    throw new Error("Invalid JSON file: could not parse syntax.");
-  }
-
+/**
+ * Normalizes a raw MapDocument object (or wrapper { map }) into a validated 17x17+ MapDocument.
+ */
+export function normalizeMapDocument(parsed) {
   if (!parsed || typeof parsed !== "object") {
-    throw new Error("Invalid file structure: expected a JSON object.");
+    throw new Error("Invalid map data: expected a JSON object.");
   }
 
   const mapCandidate = parsed.map && typeof parsed.map === "object" ? parsed.map : parsed;
-  const schemaVersion = mapCandidate.schemaVersion ?? parsed.schemaVersion;
+  const schemaVersion = mapCandidate.schemaVersion ?? parsed.schemaVersion ?? CURRENT_SCHEMA_VERSION;
 
   if (schemaVersion !== CURRENT_SCHEMA_VERSION) {
     throw new Error(
@@ -252,4 +247,15 @@ export async function importMapFromJsonFile(file) {
     hexes: normalizedHexes,
     metadata: mapCandidate.metadata && typeof mapCandidate.metadata === "object" ? mapCandidate.metadata : {}
   };
+}
+
+export async function importMapFromJsonFile(file) {
+  const text = await file.text();
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error("Invalid JSON file: could not parse syntax.");
+  }
+  return normalizeMapDocument(parsed);
 }
