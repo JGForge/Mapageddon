@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mapageddon GxG v2.4 — Hex Map Editor</title>
+  <title>Mapageddon GxG v3.0 — Hex Map Editor</title>
   <link rel="stylesheet" href="css/editor.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-brand">
-      <h1>Mapageddon GxG <span class="badge">v2.4</span></h1>
+      <h1>Mapageddon GxG <span class="badge">v3.0</span></h1>
       <input
         type="text"
         id="map-title-input"
@@ -20,6 +20,17 @@
     </div>
 
     <div class="topbar-actions">
+      <div id="auth-bar" class="auth-bar">
+        <button id="btn-discord-login" type="button" class="btn btn-discord" title="Sign in with Discord to host or join campaigns">
+          Sign in with Discord
+        </button>
+      </div>
+      <button id="btn-open-host-modal" type="button" class="btn btn-primary" title="Host current map as a shared online campaign">
+        Host Campaign
+      </button>
+      <button id="btn-save-cloud" type="button" class="btn btn-success hidden" title="Save map changes to hosted campaign">
+        Save Campaign
+      </button>
       <button id="btn-reveal-all" class="btn btn-secondary" title="Set all hexes to revealed">
         Reveal All Fog
       </button>
@@ -43,8 +54,43 @@
   </header>
 
   <main class="workspace">
-    <!-- Left Sidebar: Tool Mode, Overlays, Regions, Terrain & Features -->
+    <!-- Left Sidebar: Campaign Hub, Tool Mode, Overlays, Regions, Terrain & Features -->
     <aside class="panel panel-left">
+      <section class="panel-section" id="campaign-hub-section">
+        <h2>Hosted Campaign</h2>
+        <div id="campaign-hub-logged-out">
+          <p class="hint" style="margin-top:0;">
+            Sign in with Discord to host your JSON map online, switch campaigns, and invite players via link.
+          </p>
+        </div>
+        <div id="campaign-hub-logged-in" class="hidden">
+          <div class="field-group" style="margin-bottom:8px;">
+            <label for="campaign-switcher-select">Active Session</label>
+            <select id="campaign-switcher-select" class="input-control">
+              <option value="">Local Scratchpad (Offline)</option>
+            </select>
+          </div>
+          <div id="active-campaign-card" class="campaign-card hidden">
+            <div class="campaign-card-top">
+              <span id="camp-role-badge" class="pill active">Organizer</span>
+              <span id="camp-invite-code" class="coord-badge" style="font-size:12px;">CODE</span>
+            </div>
+            <div class="campaign-card-actions">
+              <button id="btn-copy-invite-link" type="button" class="btn btn-secondary btn-sm" style="flex:1;">
+                Copy Invite Link
+              </button>
+              <button id="btn-copy-discord-invite" type="button" class="btn btn-discord btn-sm" style="flex:1;">
+                Copy Discord Post
+              </button>
+            </div>
+            <div class="field-group" style="margin-top:8px;">
+              <label>Roster (<span id="camp-member-count">0</span>)</label>
+              <ul id="camp-member-list" class="feature-list"></ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section class="panel-section">
         <h2>Interaction Mode</h2>
         <div class="mode-toggle mode-toggle-4" role="group" aria-label="Editor interaction mode">
@@ -247,6 +293,84 @@
       <div class="modal-footer">
         <button type="button" id="btn-cancel-png-modal" class="btn btn-secondary">Cancel</button>
         <button type="button" id="btn-confirm-png-export" class="btn btn-primary">Download PNG</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Host New Campaign Modal -->
+  <div id="host-campaign-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="host-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="host-modal-title">Host Online Campaign</h2>
+        <button type="button" id="btn-close-host-modal" class="icon-btn" aria-label="Close modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint" style="margin-top:0;">
+          Publishes your currently loaded map (including any imported JSON) to Supabase and generates a shareable Discord invite link.
+        </p>
+        <div class="field-group">
+          <label for="host-campaign-title">Campaign Name</label>
+          <input type="text" id="host-campaign-title" class="input-control" placeholder="e.g. Season 1: Armageddon Crusade" />
+        </div>
+        <div class="field-group">
+          <label for="host-campaign-phase">Starting Phase / Battle Size</label>
+          <select id="host-campaign-phase" class="input-control">
+            <option value="1">Phase 1 — 500 pts (Vanguard)</option>
+            <option value="2">Phase 2 — 1000 pts (Escalating)</option>
+            <option value="3">Phase 3 — 1500 pts (Planetary Assault)</option>
+            <option value="4">Phase 4 — 2000 pts (Full-Scale War)</option>
+            <option value="5">Final Conflict — 3000 pts</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="host-organizer-alliance">Your Alliance (Optional)</label>
+          <input type="text" id="host-organizer-alliance" class="input-control" placeholder="e.g. Gatebreakers" />
+        </div>
+        <div class="field-group">
+          <label for="host-organizer-faction">Your Crusade Force (Optional)</label>
+          <input type="text" id="host-organizer-faction" class="input-control" placeholder="e.g. Adeptus Custodes — 1st Argentum Host" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-cancel-host-modal" class="btn btn-secondary">Cancel</button>
+        <button type="button" id="btn-confirm-host-campaign" class="btn btn-primary">Create &amp; Host Campaign</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Join Campaign via Invite Link Modal -->
+  <div id="join-campaign-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="join-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="join-modal-title">Join Crusade Campaign</h2>
+        <button type="button" id="btn-close-join-modal" class="icon-btn" aria-label="Close modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="join-campaign-summary" class="campaign-card">
+          <strong id="join-camp-name">Loading campaign...</strong>
+          <div class="hint" id="join-camp-meta">Invite Code: —</div>
+        </div>
+        <div id="join-auth-required" class="hidden">
+          <p class="hint">Sign in with Discord first so your Discord handle and avatar appear on the campaign roster.</p>
+          <button type="button" id="btn-join-discord-login" class="btn btn-discord btn-full" style="margin-top:8px;">
+            Sign in with Discord to Join
+          </button>
+        </div>
+        <div id="join-member-form">
+          <div class="field-group">
+            <label for="join-alliance-input">Your Alliance</label>
+            <input type="text" id="join-alliance-input" class="input-control" placeholder="e.g. Gatebreakers / Marauders / Desecrators" />
+          </div>
+          <div class="field-group" style="margin-top:8px;">
+            <label for="join-faction-input">Your Crusade Faction / Force Name</label>
+            <input type="text" id="join-faction-input" class="input-control" placeholder="e.g. Space Wolves (Blood Hounds)" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-cancel-join-modal" class="btn btn-secondary">Dismiss</button>
+        <button type="button" id="btn-confirm-join-campaign" class="btn btn-primary">Join Campaign</button>
       </div>
     </div>
   </div>
