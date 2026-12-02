@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mapageddon GxG v2.4 — Hex Map Editor</title>
+  <link rel="stylesheet" href="css/editor.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <h1>Mapageddon GxG <span class="badge">v2.4</span></h1>
+      <input
+        type="text"
+        id="map-title-input"
+        class="map-title-input"
+        value="Untitled 17x17 Sector"
+        aria-label="Map Title"
+      />
+    </div>
+
+    <div class="topbar-actions">
+      <button id="btn-reveal-all" class="btn btn-secondary" title="Set all hexes to revealed">
+        Reveal All Fog
+      </button>
+      <button id="btn-hide-all" class="btn btn-secondary" title="Set all hexes to hidden (fog of war)">
+        Hide All Fog
+      </button>
+      <button id="btn-new-map" class="btn btn-secondary" title="Reset to a blank 17x17 map">
+        New 17×17 Map
+      </button>
+      <button id="btn-export-json" class="btn btn-primary" title="Download map as JSON">
+        Export JSON
+      </button>
+      <button id="btn-export-png" class="btn btn-secondary" title="Configure overlays and download map as PNG">
+        Export PNG
+      </button>
+      <label class="btn btn-secondary file-label" title="Load a Mapageddon JSON file">
+        Import JSON
+        <input type="file" id="input-import-json" accept=".json,application/json" hidden />
+      </label>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Left Sidebar: Tool Mode, Overlays, Regions, Terrain & Features -->
+    <aside class="panel panel-left">
+      <section class="panel-section">
+        <h2>Interaction Mode</h2>
+        <div class="mode-toggle mode-toggle-4" role="group" aria-label="Editor interaction mode">
+          <button id="mode-select" class="mode-btn active" data-mode="select">
+            Select / Pan
+          </button>
+          <button id="mode-paint" class="mode-btn" data-mode="paint">
+            Paint Terrain
+          </button>
+          <button id="mode-region" class="mode-btn" data-mode="region">
+            Paint Region
+          </button>
+          <button id="mode-feature" class="mode-btn" data-mode="feature">
+            Place Feature
+          </button>
+        </div>
+        <p class="hint" id="mode-hint">
+          Click any hex to inspect; click and drag anywhere to pan the map.
+        </p>
+      </section>
+
+      <section class="panel-section">
+        <h2>Territories &amp; Regions</h2>
+        <div class="region-creator">
+          <input
+            type="text"
+            id="new-region-name"
+            class="input-control input-compact"
+            placeholder="Region name (e.g. Hive Volcanus)"
+          />
+          <input
+            type="color"
+            id="new-region-color"
+            class="color-picker-input"
+            value="#4b9e5f"
+            title="Choose region highlight color"
+          />
+          <button id="btn-create-region" type="button" class="btn btn-primary btn-sm">
+            + Add
+          </button>
+        </div>
+        <div id="region-palette" class="palette-list"></div>
+      </section>
+
+      <section class="panel-section">
+        <h2>Map Overlays</h2>
+        <div id="overlay-controls-list" class="overlay-list"></div>
+      </section>
+
+      <section class="panel-section">
+        <h2>Grid Dimensions</h2>
+        <div class="resize-controls">
+          <div class="resize-inputs">
+            <label class="mini-field" for="resize-width-input">
+              <span>Cols (W)</span>
+              <input
+                type="number"
+                id="resize-width-input"
+                class="input-control input-compact"
+                min="1"
+                max="100"
+                value="17"
+              />
+            </label>
+            <label class="mini-field" for="resize-height-input">
+              <span>Rows (H)</span>
+              <input
+                type="number"
+                id="resize-height-input"
+                class="input-control input-compact"
+                min="1"
+                max="100"
+                value="17"
+              />
+            </label>
+          </div>
+          <button id="btn-apply-resize" type="button" class="btn btn-secondary btn-full">
+            Resize Grid
+          </button>
+          <p class="hint">
+            Expanding adds blank hexes; shrinking prompts before trimming hexes outside bounds.
+          </p>
+        </div>
+      </section>
+
+      <section class="panel-section">
+        <h2>Terrain Presets</h2>
+        <div id="terrain-palette" class="palette-list"></div>
+      </section>
+
+      <section class="panel-section">
+        <h2>Feature Presets</h2>
+        <p class="hint">Select a feature, then click or drag across hexes to place it:</p>
+        <div id="feature-palette" class="palette-list"></div>
+      </section>
+    </aside>
+
+    <!-- Center Canvas: Odd-Q SVG Hex Grid with Zoom & Pan -->
+    <section class="canvas-stage" aria-label="Hex Map Viewport">
+      <div class="canvas-toolbar">
+        <span id="grid-meta">Grid: 17×17 (289 hexes • Odd-Q Vertical)</span>
+        <span id="status-banner" class="status-banner" role="status" aria-live="polite"></span>
+        <div class="zoom-controls" role="group" aria-label="Map zoom controls">
+          <button id="btn-zoom-out" type="button" class="btn btn-secondary btn-zoom" title="Zoom out">−</button>
+          <span id="zoom-level-label" class="zoom-label">100%</span>
+          <button id="btn-zoom-in" type="button" class="btn btn-secondary btn-zoom" title="Zoom in">+</button>
+          <button id="btn-zoom-reset" type="button" class="btn btn-secondary btn-zoom" title="Reset zoom and center map">Reset</button>
+        </div>
+      </div>
+      <div id="svg-viewport" class="svg-wrapper">
+        <div id="svg-pan-zoom-layer" class="svg-transform-layer">
+          <svg id="hex-map-svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Hex Map Grid"></svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Sidebar: Hex Inspector -->
+    <aside class="panel panel-right">
+      <section class="panel-section">
+        <h2>Hex Inspector</h2>
+        <div id="inspector-empty" class="empty-state">
+          No hex selected. Click a hex on the grid to inspect or edit notes.
+        </div>
+
+        <div id="inspector-content" class="inspector-content hidden">
+          <div class="inspector-header">
+            <span class="coord-badge" id="insp-key">00,00</span>
+            <span class="coord-sub" id="insp-coords">Col 0, Row 0</span>
+          </div>
+
+          <div class="field-group">
+            <label for="insp-terrain-select">Base Terrain</label>
+            <select id="insp-terrain-select" class="input-control"></select>
+          </div>
+
+          <div class="field-group">
+            <label for="insp-control-select">Territory / Region</label>
+            <select id="insp-control-select" class="input-control"></select>
+          </div>
+
+          <div class="field-group">
+            <label>State Flags</label>
+            <div class="state-pills">
+              <button type="button" id="insp-revealed-btn" class="pill pill-btn" title="Toggle fog of war on this hex">
+                Revealed
+              </button>
+              <button type="button" id="insp-contested-btn" class="pill pill-btn" title="Toggle contested flag on this hex">
+                Uncontested
+              </button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label>Features (<span id="insp-feature-count">0</span>)</label>
+            <ul id="insp-feature-list" class="feature-list"></ul>
+          </div>
+
+          <div class="field-group">
+            <label for="insp-player-notes">Player Notes</label>
+            <textarea
+              id="insp-player-notes"
+              class="textarea-control"
+              rows="3"
+              placeholder="Visible to players when hex is revealed..."
+            ></textarea>
+          </div>
+
+          <div class="field-group">
+            <label for="insp-gm-notes">GM Notes</label>
+            <textarea
+              id="insp-gm-notes"
+              class="textarea-control"
+              rows="3"
+              placeholder="Private Game Master annotations..."
+            ></textarea>
+          </div>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <!-- PNG Export Dialogue Modal -->
+  <div id="png-export-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="png-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="png-modal-title">Export Map as PNG</h2>
+        <button type="button" id="btn-close-png-modal" class="icon-btn" aria-label="Close export modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint">
+          Select which overlays to include in the exported PNG. Clean export (all overlays off) is selected by default; your active view settings remain unchanged.
+        </p>
+        <div id="png-export-overlay-list" class="overlay-list"></div>
+        <div class="modal-presets">
+          <button type="button" id="btn-png-preset-clean" class="btn btn-secondary btn-sm">Clean Export (None)</button>
+          <button type="button" id="btn-png-preset-match-view" class="btn btn-secondary btn-sm">Match Current View</button>
+          <button type="button" id="btn-png-preset-all" class="btn btn-secondary btn-sm">All Overlays</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-cancel-png-modal" class="btn btn-secondary">Cancel</button>
+        <button type="button" id="btn-confirm-png-export" class="btn btn-primary">Download PNG</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

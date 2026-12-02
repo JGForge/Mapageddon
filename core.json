@@ -1,0 +1,95 @@
+{
+  "id": "core_v1",
+  "name": "Mapageddon Core Presets",
+  "version": "1.0.0",
+  "terrains": [
+    {
+      "id": "empty",
+      "name": "Blank / Unassigned",
+      "color": "#1e242c",
+      "movementCost": 1,
+      "tags": ["default"],
+      "category": "terrain"
+    },
+    {
+      "id": "ash_wastes",
+      "name": "Ash Wastes",
+      "color": "#6b645c",
+      "movementCost": 1,
+      "tags": ["open"],
+      "category": "terrain"
+    },
+    {
+      "id": "volcanic_scrub",
+      "name": "Volcanic Scrub",
+      "color": "#7c3f2c",
+      "movementCost": 2,
+      "tags": ["rough"],
+      "category": "terrain"
+    },
+    {
+      "id": "mire_scrub",
+      "name": "Mire Scrub",
+      "color": "#3d5a45",
+      "movementCost": 2,
+      "tags": ["rough", "wet"],
+      "category": "terrain"
+    },
+    {
+      "id": "industrial",
+      "name": "Industrial Sector",
+      "color": "#4b5563",
+      "movementCost": 1,
+      "tags": ["urban", "cover"],
+      "category": "terrain"
+    },
+    {
+      "id": "water",
+      "name": "Deep Water",
+      "color": "#1d4ed8",
+      "movementCost": null,
+      "tags": ["impassable", "aquatic"],
+      "category": "terrain"
+    },
+    {
+      "id": "barrier",
+      "name": "Impassable Barrier",
+      "color": "#111317",
+      "movementCost": null,
+      "tags": ["impassable", "border"],
+      "category": "terrain"
+    }
+  ],
+  "features": [
+    {
+      "id": "hive",
+      "name": "Hive City",
+      "icon": "🏙️",
+      "category": "landmark"
+    },
+    {
+      "id": "munitorium",
+      "name": "Munitorium Depot",
+      "icon": "📦",
+      "category": "feature"
+    },
+    {
+      "id": "comms_center",
+      "name": "Comms Center",
+      "icon": "📡",
+      "category": "feature"
+    },
+    {
+      "id": "launch_tower",
+      "name": "Launch Tower",
+      "icon": "🚀",
+      "category": "landmark"
+    },
+    {
+      "id": "objective",
+      "name": "Strategic Objective",
+      "icon": "🚩",
+      "category": "prop"
+    }
+  ]
+}
