@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mapageddon GxG v3.0 — Hex Map Editor</title>
+  <title>Mapageddon GxG v3.2 — Hex Map Editor</title>
   <link rel="stylesheet" href="css/editor.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-brand">
-      <h1>Mapageddon GxG <span class="badge">v3.0</span></h1>
+      <h1>Mapageddon GxG <span class="badge">v3.2</span></h1>
       <input
         type="text"
         id="map-title-input"
@@ -84,11 +84,60 @@
               </button>
             </div>
             <div class="field-group" style="margin-top:8px;">
-              <label>Roster (<span id="camp-member-count">0</span>)</label>
+              <label>Roster &amp; Server Roles (<span id="camp-member-count">0</span>)</label>
               <ul id="camp-member-list" class="feature-list"></ul>
+            </div>
+            <div id="gm-role-config-box" class="gm-config-box hidden">
+              <div class="gm-config-title">GM Bot Role Mapping</div>
+              <div class="bot-invite-row">
+                <a
+                  id="btn-invite-mapageddon-bot"
+                  href="https://discord.com/oauth2/authorize?client_id=1577808246666690631&scope=bot&permissions=0"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="btn btn-discord btn-sm"
+                  style="flex:1; text-decoration:none;"
+                >
+                  + Invite Mapageddon Bot
+                </a>
+                <button id="btn-sync-bot-guilds" type="button" class="btn btn-secondary btn-sm">
+                  Sync Roles
+                </button>
+              </div>
+              <div class="field-group" style="margin-top:6px;">
+                <label for="gm-guild-select">Connected Discord Server</label>
+                <select id="gm-guild-select" class="input-control input-compact">
+                  <option value="">— Select or enter Server ID below —</option>
+                </select>
+              </div>
+              <div class="field-group" style="margin-top:6px;">
+                <label for="gm-guild-id-input">Discord Server (Guild) ID</label>
+                <input type="text" id="gm-guild-id-input" class="input-control input-compact" placeholder="Auto-filled on Sync or paste Server ID" />
+              </div>
+              <div class="field-group" style="margin-top:6px;">
+                <label for="gm-server-roles-input">Server Roles (comma-separated)</label>
+                <input type="text" id="gm-server-roles-input" class="input-control input-compact" placeholder="Marauders, Desecrators, Gatebreakers" />
+              </div>
+              <div id="gm-role-region-mappings" class="role-mapping-list" style="margin-top:6px;"></div>
+              <button id="btn-save-role-config" type="button" class="btn btn-secondary btn-sm btn-full" style="margin-top:6px;">
+                Apply Role Mapping
+              </button>
             </div>
           </div>
         </div>
+      </section>
+
+      <section class="panel-section" id="challenges-panel-section">
+        <div class="section-title-row">
+          <h2>Challenges (<span id="active-challenges-count">0</span>)</h2>
+          <button id="btn-open-challenge-modal" type="button" class="btn btn-primary btn-sm">
+            + Issue
+          </button>
+        </div>
+        <p class="hint" id="role-eligibility-hint" style="margin-top:0; margin-bottom:8px;">
+          Sign in &amp; join a hosted campaign to issue or answer challenges by role.
+        </p>
+        <div id="challenges-list" class="challenges-list"></div>
       </section>
 
       <section class="panel-section">
@@ -371,6 +420,48 @@
       <div class="modal-footer">
         <button type="button" id="btn-cancel-join-modal" class="btn btn-secondary">Dismiss</button>
         <button type="button" id="btn-confirm-join-campaign" class="btn btn-primary">Join Campaign</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Issue Challenge Modal -->
+  <div id="issue-challenge-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="challenge-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="challenge-modal-title">Issue Territory Challenge</h2>
+        <button type="button" id="btn-close-challenge-modal" class="icon-btn" aria-label="Close modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="field-group">
+          <label for="chal-attacker-region">Your Role / Region</label>
+          <select id="chal-attacker-region" class="input-control"></select>
+        </div>
+        <div class="field-group">
+          <label for="chal-origin-hex">Origin Hex (Your Controlled Tile)</label>
+          <input type="text" id="chal-origin-hex" class="input-control" placeholder="e.g. 05,08" />
+        </div>
+        <div class="field-group">
+          <label for="chal-target-hex">Target Hex (Opposing Tile)</label>
+          <input type="text" id="chal-target-hex" class="input-control" placeholder="e.g. 06,07" />
+        </div>
+        <div class="field-group">
+          <label for="chal-phase-select">Battle Phase / Points</label>
+          <select id="chal-phase-select" class="input-control">
+            <option value="1">Phase 1 — 500 pts</option>
+            <option value="2">Phase 2 — 1000 pts</option>
+            <option value="3">Phase 3 — 1500 pts</option>
+            <option value="4">Phase 4 — 2000 pts</option>
+            <option value="5">Final Conflict — 3000 pts</option>
+          </select>
+        </div>
+        <p class="hint" id="chal-stakes-preview">
+          Win: Your region claims Target Hex. Loss: Defender claims Origin Hex.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-cancel-challenge-modal" class="btn btn-secondary">Cancel</button>
+        <button type="button" id="btn-submit-challenge" class="btn btn-primary">Post Challenge</button>
       </div>
     </div>
   </div>
