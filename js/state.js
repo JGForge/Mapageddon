@@ -1,5 +1,5 @@
 /**
- * Reactive state store for Mapageddon GxG v3.2.
+ * Reactive state store for Mapageddon GxG v3.2.1.
  */
 
 import { CORE_PRESET_PACK, getFeaturePreset } from "./presets.js";

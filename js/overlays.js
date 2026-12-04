@@ -1,12 +1,22 @@
 /**
- * Overlay definitions and default view / PNG export state helpers for Mapageddon GxG v3.2.
+ * Overlay definitions and default view / PNG export state helpers for Mapageddon GxG v3.2.1.
+ * Region visuals are split into two independent toggles:
+ *   - regionHighlights (colour tint on controlled hexes)
+ *   - regionLabels (name labels at region centroids)
  */
 
 export const OVERLAY_REGISTRY = [
   {
-    id: "territories",
-    label: "Territories & Regions",
-    description: "Color tint and labels for controlled regions/alliances.",
+    id: "regionHighlights",
+    label: "Region Highlights",
+    description: "Colour tint on controlled hexes.",
+    defaultView: true,
+    defaultExport: false
+  },
+  {
+    id: "regionLabels",
+    label: "Region Labels",
+    description: "Name labels at region centroids.",
     defaultView: true,
     defaultExport: false
   },

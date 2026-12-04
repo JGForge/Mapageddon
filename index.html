@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mapageddon GxG v3.2 — Hex Map Editor</title>
+  <title>Mapageddon GxG v3.2.1 — Hex Map Editor</title>
   <link rel="stylesheet" href="css/editor.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-brand">
-      <h1>Mapageddon GxG <span class="badge">v3.2</span></h1>
+      <h1>Mapageddon GxG <span class="badge">v3.2.1</span></h1>
       <input
         type="text"
         id="map-title-input"
@@ -347,7 +347,7 @@
   </div>
 
 
-  <!-- Host New Campaign Modal -->
+  <!-- Host New Campaign Modal (Streamlined: Campaign Name + Starting Phase only) -->
   <div id="host-campaign-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="host-modal-title">
     <div class="modal-card">
       <div class="modal-header">
@@ -356,7 +356,7 @@
       </div>
       <div class="modal-body">
         <p class="hint" style="margin-top:0;">
-          Publishes your currently loaded map (including any imported JSON) to Supabase and generates a shareable Discord invite link.
+          Publishes your currently loaded map to Supabase and generates a shareable Discord invite link. After hosting, connect your Discord server in <strong>GM Bot Role Mapping</strong> to assign region permissions by Discord role.
         </p>
         <div class="field-group">
           <label for="host-campaign-title">Campaign Name</label>
@@ -371,14 +371,6 @@
             <option value="4">Phase 4 — 2000 pts (Full-Scale War)</option>
             <option value="5">Final Conflict — 3000 pts</option>
           </select>
-        </div>
-        <div class="field-group">
-          <label for="host-organizer-alliance">Your Alliance (Optional)</label>
-          <input type="text" id="host-organizer-alliance" class="input-control" placeholder="e.g. Gatebreakers" />
-        </div>
-        <div class="field-group">
-          <label for="host-organizer-faction">Your Crusade Force (Optional)</label>
-          <input type="text" id="host-organizer-faction" class="input-control" placeholder="e.g. Adeptus Custodes — 1st Argentum Host" />
         </div>
       </div>
       <div class="modal-footer">
@@ -401,20 +393,15 @@
           <div class="hint" id="join-camp-meta">Invite Code: —</div>
         </div>
         <div id="join-auth-required" class="hidden">
-          <p class="hint">Sign in with Discord first so your Discord handle and avatar appear on the campaign roster.</p>
+          <p class="hint">Sign in with Discord first so your Discord handle and server roles can be synced with the campaign.</p>
           <button type="button" id="btn-join-discord-login" class="btn btn-discord btn-full" style="margin-top:8px;">
             Sign in with Discord to Join
           </button>
         </div>
         <div id="join-member-form">
-          <div class="field-group">
-            <label for="join-alliance-input">Your Alliance</label>
-            <input type="text" id="join-alliance-input" class="input-control" placeholder="e.g. Gatebreakers / Marauders / Desecrators" />
-          </div>
-          <div class="field-group" style="margin-top:8px;">
-            <label for="join-faction-input">Your Crusade Faction / Force Name</label>
-            <input type="text" id="join-faction-input" class="input-control" placeholder="e.g. Space Wolves (Blood Hounds)" />
-          </div>
+          <p class="hint" style="margin:0;">
+            Your challenge permissions will be derived automatically from your Discord roles in the GM's connected server.
+          </p>
         </div>
       </div>
       <div class="modal-footer">

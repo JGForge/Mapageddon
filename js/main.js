@@ -26,6 +26,7 @@ import {
   saveHostedCampaign,
   lookupCampaignByInviteCode,
   joinCampaignByInviteCode,
+  updateMemberRolesInCloud,
   subscribeToCampaignUpdates,
   syncDiscordBotGuildData,
   fetchCampaignChallenges,
@@ -113,8 +114,6 @@ const campMemberListEl = document.getElementById("camp-member-list");
 const hostModalEl = document.getElementById("host-campaign-modal");
 const hostTitleInput = document.getElementById("host-campaign-title");
 const hostPhaseSelect = document.getElementById("host-campaign-phase");
-const hostAllianceInput = document.getElementById("host-organizer-alliance");
-const hostFactionInput = document.getElementById("host-organizer-faction");
 const btnCloseHostModal = document.getElementById("btn-close-host-modal");
 const btnCancelHostModal = document.getElementById("btn-cancel-host-modal");
 const btnConfirmHostCampaign = document.getElementById("btn-confirm-host-campaign");
@@ -125,8 +124,6 @@ const joinCampMetaEl = document.getElementById("join-camp-meta");
 const joinAuthRequiredEl = document.getElementById("join-auth-required");
 const joinMemberFormEl = document.getElementById("join-member-form");
 const btnJoinDiscordLogin = document.getElementById("btn-join-discord-login");
-const joinAllianceInput = document.getElementById("join-alliance-input");
-const joinFactionInput = document.getElementById("join-faction-input");
 const btnCloseJoinModal = document.getElementById("btn-close-join-modal");
 const btnCancelJoinModal = document.getElementById("btn-cancel-join-modal");
 const btnConfirmJoinCampaign = document.getElementById("btn-confirm-join-campaign");
@@ -270,8 +267,9 @@ function applyStrokeActionToHex(hexKey, mode) {
     const targetRegionId = store.activeRegionId || null;
     store.setHexControl(hexKey, targetRegionId);
     store.selectHex(hexKey);
-    if (targetRegionId && !store.overlays.territories) {
-      store.setOverlayEnabled("territories", true);
+    if (targetRegionId) {
+      if (!store.overlays.regionHighlights) store.setOverlayEnabled("regionHighlights", true);
+      if (!store.overlays.regionLabels) store.setOverlayEnabled("regionLabels", true);
     }
   } else if (mode === "feature") {
     store.addHexFeature(hexKey, store.activeFeaturePresetId);
@@ -420,7 +418,8 @@ function renderRegionControls() {
     selectBtn.addEventListener("click", () => {
       store.setActiveRegion(region.id);
       if (store.mode !== "region") store.setMode("region");
-      if (!store.overlays.territories) store.setOverlayEnabled("territories", true);
+      if (!store.overlays.regionHighlights) store.setOverlayEnabled("regionHighlights", true);
+      if (!store.overlays.regionLabels) store.setOverlayEnabled("regionLabels", true);
     });
 
     const colorInput = document.createElement("input");
@@ -466,7 +465,8 @@ btnCreateRegion.addEventListener("click", () => {
   try {
     const created = store.createRegion(newRegionNameInput.value, newRegionColorInput.value);
     newRegionNameInput.value = "";
-    if (!store.overlays.territories) store.setOverlayEnabled("territories", true);
+    if (!store.overlays.regionHighlights) store.setOverlayEnabled("regionHighlights", true);
+    if (!store.overlays.regionLabels) store.setOverlayEnabled("regionLabels", true);
     store.setMode("region");
     setStatus(`Created region "${created.name}". Click or drag hexes to paint it.`, "success");
   } catch (err) {
@@ -791,11 +791,18 @@ function renderAuthAndCampaignHub() {
           const hasRole = currentMemberRoles.includes(rName);
           chip.className = `role-assign-chip ${hasRole ? "active" : ""}`;
           chip.textContent = rName;
-          chip.addEventListener("click", () => {
+          chip.addEventListener("click", async () => {
             const nextRoles = hasRole
               ? currentMemberRoles.filter((x) => x !== rName)
               : [...currentMemberRoles, rName];
             store.setMemberRoles(m.user_id, nextRoles);
+            if (store.activeCampaign) {
+              try {
+                await updateMemberRolesInCloud(store.activeCampaign.id, m.user_id, nextRoles);
+              } catch (err) {
+                setStatus(err.message || "Could not save role assignment.", "error");
+              }
+            }
           });
           pillsWrap.appendChild(chip);
         }
@@ -821,6 +828,16 @@ async function activateHostedCampaign(campaignId) {
   const { campaign, members } = await loadCampaignById(campaignId);
   const normalized = normalizeMapDocument(campaign.map_data);
   store.setActiveCampaign(campaign, members, normalized);
+  if (store.discordGuildId && store.user) {
+    syncDiscordBotGuildData({ guildId: store.discordGuildId })
+      .then(async (res) => {
+        if (Array.isArray(res?.roles) && res.roles.length > 0) {
+          store.setMemberRoles(store.user.id, res.roles);
+          await updateMemberRolesInCloud(campaign.id, store.user.id, res.roles).catch(() => {});
+        }
+      })
+      .catch(() => {});
+  }
   await refreshCampaignChallenges(campaign.id);
   unsubscribeChallenges = subscribeToChallengeUpdates(campaign.id, async () => {
     await refreshCampaignChallenges(campaign.id);
@@ -902,9 +919,7 @@ btnConfirmHostCampaign.addEventListener("click", async () => {
       user: store.user,
       title: hostTitleInput.value,
       phase: Number.parseInt(hostPhaseSelect.value, 10) || 1,
-      mapData: store.map,
-      organizerAlliance: hostAllianceInput.value,
-      organizerFaction: hostFactionInput.value
+      mapData: store.map
     });
     closeHostModal();
     const list = await fetchUserCampaigns(store.user.id);
@@ -983,9 +998,7 @@ btnConfirmJoinCampaign.addEventListener("click", async () => {
     btnConfirmJoinCampaign.disabled = true;
     const joined = await joinCampaignByInviteCode({
       user: store.user,
-      inviteCode: pendingInviteCode,
-      alliance: joinAllianceInput.value,
-      factionName: joinFactionInput.value
+      inviteCode: pendingInviteCode
     });
     closeJoinModal();
     const list = await fetchUserCampaigns(store.user.id);

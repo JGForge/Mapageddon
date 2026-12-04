@@ -1,6 +1,6 @@
 /**
- * SVG Renderer for Odd-Q Hex Maps in Mapageddon GxG v3.2.
- * Supports live viewport rendering and clean offscreen SVG cloning for PNG export.
+ * SVG Renderer for Odd-Q Hex Maps in Mapageddon GxG v3.2.1.
+ * Supports independent regionHighlights and regionLabels overlays.
  */
 
 import { getTerrainPreset, getFeaturePreset, CORE_PRESET_PACK } from "./presets.js";
@@ -76,15 +76,21 @@ export class HexSvgRenderer {
     const regions = Array.isArray(mapDoc?.regions) ? mapDoc.regions : [];
     const regionMap = new Map(regions.map((r) => [r.id, r]));
 
-    const showTerritories = Boolean(overlays?.territories);
+    // Support both split flags (regionHighlights / regionLabels) and legacy territories fallback
+    const legacyTerritories = Boolean(overlays?.territories);
+    const showRegionHighlights =
+      overlays?.regionHighlights !== undefined ? Boolean(overlays.regionHighlights) : legacyTerritories;
+    const showRegionLabels =
+      overlays?.regionLabels !== undefined ? Boolean(overlays.regionLabels) : legacyTerritories;
     const showCoords = Boolean(overlays?.coords);
     const showFeatures = Boolean(overlays?.features);
     const showFog = Boolean(overlays?.fog);
 
     const hexLayer = createSvgEl("g", { class: "hex-layer" });
-    const territoryLayer = createSvgEl("g", { class: "territory-layer" });
+    const territoryHighlightLayer = createSvgEl("g", { class: "territory-highlight-layer" });
     const featureLayer = createSvgEl("g", { class: "feature-layer" });
     const coordLayer = createSvgEl("g", { class: "coord-layer" });
+    const regionLabelLayer = createSvgEl("g", { class: "region-label-layer" });
     const selectionLayer = createSvgEl("g", { class: "selection-layer" });
 
     const regionCentroids = new Map();
@@ -127,25 +133,30 @@ export class HexSvgRenderer {
 
         hexLayer.appendChild(cellGroup);
 
-        // Territory overlay
+        // Region Highlights & Centroid Accumulation
         const ctrlId = hex.state?.control;
-        if (showTerritories && ctrlId && regionMap.has(ctrlId)) {
+        if (ctrlId && regionMap.has(ctrlId)) {
           const reg = regionMap.get(ctrlId);
-          const regPoly = createSvgEl("polygon", {
-            points,
-            fill: hexToRgba(reg.color, 0.34),
-            stroke: reg.color,
-            "stroke-width": "1.5",
-            "pointer-events": "none",
-            class: `hex-territory-overlay${isHidden ? " is-hidden" : ""}`
-          });
-          territoryLayer.appendChild(regPoly);
 
-          const acc = regionCentroids.get(ctrlId) || { sumX: 0, sumY: 0, count: 0, region: reg };
-          acc.sumX += x;
-          acc.sumY += y;
-          acc.count += 1;
-          regionCentroids.set(ctrlId, acc);
+          if (showRegionHighlights) {
+            const regPoly = createSvgEl("polygon", {
+              points,
+              fill: hexToRgba(reg.color, 0.34),
+              stroke: reg.color,
+              "stroke-width": "1.5",
+              "pointer-events": "none",
+              class: `hex-territory-overlay${isHidden ? " is-hidden" : ""}`
+            });
+            territoryHighlightLayer.appendChild(regPoly);
+          }
+
+          if (showRegionLabels) {
+            const acc = regionCentroids.get(ctrlId) || { sumX: 0, sumY: 0, count: 0, region: reg };
+            acc.sumX += x;
+            acc.sumY += y;
+            acc.count += 1;
+            regionCentroids.set(ctrlId, acc);
+          }
         }
 
         // Features overlay
@@ -195,8 +206,8 @@ export class HexSvgRenderer {
       }
     }
 
-    // Region centroid labels
-    if (showTerritories) {
+    // Region Labels overlay (drawn above features/coords so labels stay readable)
+    if (showRegionLabels) {
       for (const acc of regionCentroids.values()) {
         if (acc.count === 0) continue;
         const cx = acc.sumX / acc.count;
@@ -209,11 +220,18 @@ export class HexSvgRenderer {
           class: "hex-region-label"
         });
         label.textContent = acc.region.name;
-        territoryLayer.appendChild(label);
+        regionLabelLayer.appendChild(label);
       }
     }
 
-    targetSvg.append(hexLayer, territoryLayer, featureLayer, coordLayer, selectionLayer);
+    targetSvg.append(
+      hexLayer,
+      territoryHighlightLayer,
+      featureLayer,
+      coordLayer,
+      regionLabelLayer,
+      selectionLayer
+    );
     return { svgWidth, svgHeight };
   }
 

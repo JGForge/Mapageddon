@@ -1,44 +1,16 @@
-# Mapageddon GxG v3.2 — One-Click Bot Invite & Auto Role Sync
+# Mapageddon GxG v3.2.1 — RLS Fix, Streamlined Hosting & Split Region Overlays
 
-Upgraded from **v3.1** to support a single shared Mapageddon Discord bot (`Client ID: 1577808246666690631`) that any GM can invite to their server with one click and sync server roles without managing tokens or manually copying IDs.
+## 1. Fix Supabase 403 Forbidden Errors
+Run **`supabase/rls_fix_v3_2_1.sql`** in your **Supabase Dashboard → SQL Editor**.
+This grants `SELECT, INSERT, UPDATE, DELETE` on `public.campaigns`, `public.campaign_members`, and `public.challenges` to the `authenticated` role and ensures all Row Level Security (`RLS`) policies are properly configured.
 
-## 1. Deploy the `discord-guild-roles` Edge Function
-Make sure `DISCORD_BOT_TOKEN` is saved in **Supabase → Edge Functions → Secrets**, then deploy `supabase/functions/discord-guild-roles/index.ts` (via Supabase CLI `supabase functions deploy discord-guild-roles` or by pasting `index.ts` into a new `discord-guild-roles` function in the Supabase Dashboard).
+## 2. Host Campaign & Role-Based Permissions Flow
+1. Click **Host Campaign** and enter **Campaign Name** + **Starting Phase** (Alliance and Crusade Force inputs have been removed).
+2. In the **GM Bot Role Mapping** box, click **+ Invite Mapageddon Bot** and **Sync Roles** to load your Discord server roles.
+3. Map each map region (`Gatebreakers`, `Marauders`, `Desecrators`, or custom regions) to one or more Discord server roles and click **Apply Role Mapping** + **Save Campaign**.
+4. Players joining via invite link automatically get challenge permissions derived from their synced Discord roles.
 
-## 2. Create the `challenges` Table in Supabase
-```sql
-create table if not exists public.challenges (
-  id uuid primary key default gen_random_uuid(),
-  campaign_id uuid not null references public.campaigns(id) on delete cascade,
-  attacker_user_id uuid not null references auth.users(id) on delete cascade,
-  attacker_name text not null,
-  attacker_region_id text not null,
-  target_region_id text default '',
-  origin_hex text not null,
-  target_hex text not null,
-  defender_user_id uuid references auth.users(id) on delete set null,
-  defender_name text default '',
-  phase integer not null default 1,
-  status text not null default 'OPEN',
-  winner_side text default '',
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-alter table public.challenges enable row level security;
-
-create policy "Authenticated users can read challenges"
-  on public.challenges for select
-  to authenticated
-  using (true);
-
-create policy "Authenticated users can insert challenges"
-  on public.challenges for insert
-  to authenticated
-  with check (auth.uid() = attacker_user_id);
-
-create policy "Authenticated users can update challenges"
-  on public.challenges for update
-  to authenticated
-  using (true);
-```
+## 3. Split Region Overlays
+In **Map Overlays**, region visuals are now controlled independently by:
+- **Region Highlights** (colour tint on controlled hexes)
+- **Region Labels** (name labels at region centroids)
