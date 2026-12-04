@@ -114,6 +114,7 @@ serve(async (req) => {
     let serverRoles: string[] = [];
     let memberRoleNames: string[] = [];
     let channels: Array<{ id: string; name: string; position: number }> = [];
+    const memberNicknames: Record<string, string> = {};
 
     if (guildId) {
       const rolesRes = await fetch(`${DISCORD_API}/guilds/${encodeURIComponent(guildId)}/roles`, {
@@ -147,11 +148,41 @@ serve(async (req) => {
           { headers: botHeaders }
         );
         if (memberRes.ok) {
-          const memberData: { roles?: string[] } = await memberRes.json();
+          const memberData: { roles?: string[]; nick?: string | null; user?: { id?: string; username?: string; global_name?: string } } =
+            await memberRes.json();
           const memberRoleIds = new Set(memberData.roles || []);
           memberRoleNames = usableRoles
             .filter((r) => memberRoleIds.has(r.id))
             .map((r) => r.name);
+          const resolvedNick = String(memberData.nick || memberData.user?.global_name || "").trim();
+          if (resolvedNick) {
+            if (memberData.user?.id) memberNicknames[memberData.user.id] = resolvedNick;
+            if (memberData.user?.username) memberNicknames[memberData.user.username] = resolvedNick;
+            memberNicknames[discordUserId] = resolvedNick;
+          }
+        }
+      }
+
+      // Fetch guild member list to map server nicknames for roster & notifications
+      const guildMembersRes = await fetch(
+        `${DISCORD_API}/guilds/${encodeURIComponent(guildId)}/members?limit=200`,
+        { headers: botHeaders }
+      );
+      if (guildMembersRes.ok) {
+        const guildMembers: Array<{
+          nick?: string | null;
+          user?: { id?: string; username?: string; global_name?: string };
+        }> = await guildMembersRes.json();
+        for (const gm of guildMembers) {
+          const nick = String(gm.nick || "").trim();
+          const uname = String(gm.user?.username || "").trim();
+          const gname = String(gm.user?.global_name || "").trim();
+          const uid = String(gm.user?.id || "").trim();
+          const display = nick || gname || uname;
+          if (display) {
+            if (uid) memberNicknames[uid] = display;
+            if (uname) memberNicknames[uname] = display;
+          }
         }
       }
 
@@ -180,6 +211,7 @@ serve(async (req) => {
         serverRoles,
         roles: memberRoleNames,
         channels,
+        memberNicknames,
       }),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );

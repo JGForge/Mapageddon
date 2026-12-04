@@ -54,7 +54,14 @@ export class HexSvgRenderer {
     return { svgWidth, svgHeight };
   }
 
-  buildSceneIntoSvg(targetSvg, mapDoc, presetPack = CORE_PRESET_PACK, selectedHexKey = null, overlays = getDefaultViewOverlays()) {
+  buildSceneIntoSvg(
+    targetSvg,
+    mapDoc,
+    presetPack = CORE_PRESET_PACK,
+    selectedHexKey = null,
+    overlays = getDefaultViewOverlays(),
+    challengeOverlay = null
+  ) {
     const width = mapDoc?.grid?.width || 17;
     const height = mapDoc?.grid?.height || 17;
     const { svgWidth, svgHeight } = this.computeDimensions(width, height);
@@ -195,6 +202,31 @@ export class HexSvgRenderer {
           coordLayer.appendChild(coordEl);
         }
 
+        // Challenge Mode valid target & origin highlights
+        if (challengeOverlay?.active) {
+          if (challengeOverlay.originHexKey === key) {
+            const originRing = createSvgEl("polygon", {
+              points: getFlatHexPoints(x, y, this.hexRadius - 2),
+              fill: "rgba(59, 130, 246, 0.25)",
+              stroke: "#60a5fa",
+              "stroke-width": "2.5",
+              "pointer-events": "none"
+            });
+            selectionLayer.appendChild(originRing);
+          } else if (Array.isArray(challengeOverlay.validTargetKeys) && challengeOverlay.validTargetKeys.includes(key)) {
+            const isTowerTarget = Boolean(challengeOverlay.launchTowerActive);
+            const targetRing = createSvgEl("polygon", {
+              points: getFlatHexPoints(x, y, this.hexRadius - 2),
+              fill: isTowerTarget ? "rgba(245, 158, 11, 0.24)" : "rgba(239, 68, 68, 0.22)",
+              stroke: isTowerTarget ? "#fbbf24" : "#f87171",
+              "stroke-width": "2.2",
+              "stroke-dasharray": isTowerTarget ? "4 2" : "none",
+              "pointer-events": "none"
+            });
+            selectionLayer.appendChild(targetRing);
+          }
+        }
+
         // Selection outline
         if (selectedHexKey && selectedHexKey === key) {
           const selPoly = createSvgEl("polygon", {
@@ -235,10 +267,16 @@ export class HexSvgRenderer {
     return { svgWidth, svgHeight };
   }
 
-  render(mapDoc, presetPack = CORE_PRESET_PACK, selectedHexKey = null, overlays = getDefaultViewOverlays()) {
+  render(
+    mapDoc,
+    presetPack = CORE_PRESET_PACK,
+    selectedHexKey = null,
+    overlays = getDefaultViewOverlays(),
+    challengeOverlay = null
+  ) {
     const width = mapDoc?.grid?.width || 17;
     const height = mapDoc?.grid?.height || 17;
     this.initializedGridKey = `${width}x${height}`;
-    this.buildSceneIntoSvg(this.svg, mapDoc, presetPack, selectedHexKey, overlays);
+    this.buildSceneIntoSvg(this.svg, mapDoc, presetPack, selectedHexKey, overlays, challengeOverlay);
   }
 }

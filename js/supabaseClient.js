@@ -333,6 +333,14 @@ export async function updateCampaignChallenge(challengeId, patch) {
   return data;
 }
 
+export async function deleteCampaignChallenge(challengeId) {
+  const { error } = await supabase
+    .from("challenges")
+    .delete()
+    .eq("id", challengeId);
+  if (error) throw formatSupabaseError(error, "Could not delete challenge.");
+}
+
 export function subscribeToChallengeUpdates(campaignId, onChallengeChange) {
   const channel = supabase
     .channel(`challenges_${campaignId}`)

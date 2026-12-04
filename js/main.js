@@ -8,7 +8,7 @@ import { EditorStore } from "./state.js";
 import { HexSvgRenderer } from "./renderer.js";
 import { getFeaturePreset } from "./presets.js";
 import { OVERLAY_REGISTRY, getDefaultExportOverlays } from "./overlays.js";
-import { analyzeGridResize } from "./map.js";
+import { analyzeGridResize, getOddQNeighbors } from "./map.js";
 import {
   exportMapToJsonFile,
   exportMapToPngFile,
@@ -32,6 +32,7 @@ import {
   fetchCampaignChallenges,
   createCampaignChallenge,
   updateCampaignChallenge,
+  deleteCampaignChallenge,
   subscribeToChallengeUpdates,
   postDiscordChallengeNotification
 } from "./supabaseClient.js";
@@ -139,18 +140,24 @@ const gmRoleRegionMappingsEl = document.getElementById("gm-role-region-mappings"
 const btnSaveRoleConfig = document.getElementById("btn-save-role-config");
 
 const activeChallengesCountEl = document.getElementById("active-challenges-count");
-const btnOpenChallengeModal = document.getElementById("btn-open-challenge-modal");
 const roleEligibilityHintEl = document.getElementById("role-eligibility-hint");
 const challengesListEl = document.getElementById("challenges-list");
 
-const issueChallengeModalEl = document.getElementById("issue-challenge-modal");
-const btnCloseChallengeModal = document.getElementById("btn-close-challenge-modal");
-const btnCancelChallengeModal = document.getElementById("btn-cancel-challenge-modal");
-const chalAttackerRegionSelect = document.getElementById("chal-attacker-region");
-const chalOriginHexInput = document.getElementById("chal-origin-hex");
-const chalTargetHexInput = document.getElementById("chal-target-hex");
-const chalPhaseSelect = document.getElementById("chal-phase-select");
-const btnSubmitChallenge = document.getElementById("btn-submit-challenge");
+const btnEnterChallengeMode = document.getElementById("btn-enter-challenge-mode");
+const btnCancelChallengeMode = document.getElementById("btn-cancel-challenge-mode");
+const challengeModeStatusEl = document.getElementById("challenge-mode-status");
+
+const editChallengeModalEl = document.getElementById("edit-challenge-modal");
+const btnCloseEditChallengeModal = document.getElementById("btn-close-edit-challenge-modal");
+const btnCancelEditChallengeModal = document.getElementById("btn-cancel-edit-challenge-modal");
+const editChalAttackerRegionSelect = document.getElementById("edit-chal-attacker-region");
+const editChalTargetRegionSelect = document.getElementById("edit-chal-target-region");
+const editChalOriginHexInput = document.getElementById("edit-chal-origin-hex");
+const editChalTargetHexInput = document.getElementById("edit-chal-target-hex");
+const editChalPhaseSelect = document.getElementById("edit-chal-phase-select");
+const editChalStatusSelect = document.getElementById("edit-chal-status-select");
+const btnSaveEditChallenge = document.getElementById("btn-save-edit-challenge");
+let editingChallengeId = null;
 
 
 // =========================================================
@@ -259,6 +266,94 @@ function initSidebarCollapseControls() {
   });
 }
 
+
+async function handleHexClickSelection(hexKey) {
+  if (!hexKey) return;
+  if (!store.challengeMode?.active) {
+    store.selectHex(hexKey);
+    return;
+  }
+
+  if (store.challengeMode.step === "select_origin") {
+    const res = store.selectChallengeOrigin(hexKey);
+    if (!res.ok) {
+      setStatus(res.reason || "Invalid origin hex for challenge.", "error");
+    } else if (res.launchTowerActive) {
+      setStatus(`Origin [${hexKey}] selected — Launch Tower active! Click any highlighted target hex.`, "success");
+    } else {
+      setStatus(`Origin [${hexKey}] selected — click a highlighted adjacent target hex.`, "info");
+    }
+    return;
+  }
+
+  if (store.challengeMode.step === "select_target") {
+    if (hexKey === store.challengeMode.originHexKey) {
+      store.exitChallengeMode();
+      setStatus("Challenge selection reset.", "info");
+      return;
+    }
+
+    const isValidTarget = Array.isArray(store.challengeMode.validTargetKeys) &&
+      store.challengeMode.validTargetKeys.includes(hexKey);
+    if (!isValidTarget) {
+      setStatus(`[${hexKey}] is not a valid target from [${store.challengeMode.originHexKey}].`, "error");
+      return;
+    }
+
+    const originHex = store.challengeMode.originHexKey;
+    const attackerRegionId = store.challengeMode.attackerRegionId;
+    const targetRegionId = store.map.hexes[hexKey]?.state?.control || "";
+    const towerNote = store.challengeMode.launchTowerActive ? "\nExpanded Targeting: Launch Tower active" : "";
+
+    const confirmed = window.confirm(
+      `Issue challenge from [${originHex}] (${getRegionName(attackerRegionId)}) to [${hexKey}] (${getRegionName(targetRegionId)})?${towerNote}`
+    );
+    if (!confirmed) return;
+
+    const actorDisplayName = store.getActivePlayerDisplayName();
+    try {
+      const createdChal = await createCampaignChallenge({
+        campaign_id: store.activeCampaign.id,
+        attacker_user_id: store.user.id,
+        attacker_name: actorDisplayName,
+        attacker_region_id: attackerRegionId,
+        target_region_id: targetRegionId,
+        origin_hex: originHex,
+        target_hex: hexKey,
+        phase: Number.parseInt(store.activeCampaign.phase, 10) || 1,
+        status: "OPEN"
+      });
+      store.exitChallengeMode();
+      await refreshCampaignChallenges(store.activeCampaign.id);
+      await dispatchChallengeDiscordPost({
+        eventType: "ISSUED",
+        challenge: createdChal
+      });
+      setStatus(`Challenge issued: [${originHex}] → [${hexKey}]!`, "success");
+    } catch (err) {
+      setStatus(err.message || "Could not create challenge.", "error");
+    }
+  }
+}
+
+btnEnterChallengeMode?.addEventListener("click", () => {
+  if (!store.user || !store.activeCampaign) {
+    setStatus("Sign in with Discord and open a hosted campaign to issue challenges.", "error");
+    return;
+  }
+  if (store.getEligibleRegionIdsForUser().length === 0) {
+    setStatus("No eligible region role mapped for your account yet.", "error");
+    return;
+  }
+  store.enterChallengeMode();
+  setStatus("Challenge Mode active: click one of your controlled hexes as the origin.", "info");
+});
+
+btnCancelChallengeMode?.addEventListener("click", () => {
+  store.exitChallengeMode();
+  setStatus("Challenge Mode cancelled.", "info");
+});
+
 let statusTimer = null;
 
 function setStatus(message, type = "info") {
@@ -347,8 +442,17 @@ const dragStroke = {
 let spacePressed = false;
 
 window.addEventListener("keydown", (e) => {
+  if (e.code === "Escape" && !editChallengeModalEl?.classList.contains("hidden")) {
+    closeEditChallengeModal();
+    return;
+  }
   if (e.code === "Escape" && !pngExportModalEl.classList.contains("hidden")) {
     closePngExportModal();
+    return;
+  }
+  if (e.code === "Escape" && store.challengeMode?.active) {
+    store.exitChallengeMode();
+    setStatus("Exited Challenge Mode.", "info");
     return;
   }
   if (
@@ -401,7 +505,7 @@ function endPointerInteractions() {
     dragStroke.visitedKeys.clear();
   }
   if (view.panCandidate && !view.isPanning && view.pendingSelectHexKey) {
-    store.selectHex(view.pendingSelectHexKey);
+    handleHexClickSelection(view.pendingSelectHexKey);
   }
   view.panCandidate = false;
   view.isPanning = false;
@@ -885,10 +989,17 @@ function renderAuthAndCampaignHub() {
       topRow.className = "member-row-top";
       const left = document.createElement("span");
       const tag = m.role === "organizer" ? "👑 " : "";
+      const displayNick = store.getMemberDisplayName(m);
+      const discordHandle = m.discord_username || "Unknown User";
       const assignedRoles = Array.isArray(m.roles) && m.roles.length > 0 ? m.roles.join(", ") : (m.alliance || "No role");
-      left.textContent = `${tag}${m.discord_username} • ${assignedRoles}`;
+      left.textContent = `${tag}${displayNick} • ${assignedRoles}`;
       topRow.appendChild(left);
       li.appendChild(topRow);
+
+      const nickSub = document.createElement("div");
+      nickSub.className = "member-nick-sub";
+      nickSub.textContent = `Discord: @${discordHandle}${displayNick !== discordHandle ? ` • Server Nick: ${displayNick}` : ""}`;
+      li.appendChild(nickSub);
 
       if (isGM && Array.isArray(store.serverRoles) && store.serverRoles.length > 0) {
         const pillsWrap = document.createElement("div");
@@ -1296,11 +1407,14 @@ async function runBotGuildSync(explicitGuildId = "") {
         nextMap[rName] = store.getRegions().some((reg) => reg.id === slug) ? slug : "";
       }
     }
+    const nextNicknames =
+      res.memberNicknames && typeof res.memberNicknames === "object" ? res.memberNicknames : {};
     store.setDiscordGuildConfig({
       guildId: nextGuildId,
       serverRoles: nextRoles,
       roleRegionMap: nextMap,
-      guildChannels: nextChannels
+      guildChannels: nextChannels,
+      memberNicknames: nextNicknames
     });
     if (Array.isArray(res.roles) && res.roles.length > 0 && store.user) {
       store.setMemberRoles(store.user.id, res.roles);
@@ -1334,19 +1448,40 @@ function renderChallengesPanel() {
   const isHosted = Boolean(store.activeCampaign && store.user);
   const eligibleRegionIds = store.getEligibleRegionIdsForUser();
   const canIssueAny = isHosted && eligibleRegionIds.length > 0;
+  const isGM = isHosted && store.getActiveRole() === "organizer";
 
-  btnOpenChallengeModal.disabled = !canIssueAny;
-  btnOpenChallengeModal.title = canIssueAny
-    ? "Issue a territory challenge for your role's region"
-    : "Requires a hosted campaign and a mapped server role";
+  if (btnEnterChallengeMode) {
+    btnEnterChallengeMode.disabled = !canIssueAny;
+    btnEnterChallengeMode.classList.toggle("hidden", Boolean(store.challengeMode?.active));
+  }
+  if (btnCancelChallengeMode) {
+    btnCancelChallengeMode.classList.toggle("hidden", !store.challengeMode?.active);
+  }
+  if (challengeModeStatusEl) {
+    if (store.challengeMode?.active) {
+      challengeModeStatusEl.classList.remove("hidden");
+      challengeModeStatusEl.classList.toggle("tower-active", Boolean(store.challengeMode.launchTowerActive));
+      if (store.challengeMode.step === "select_origin") {
+        challengeModeStatusEl.textContent =
+          "Challenge Mode: Click one of your controlled origin hexes on the map (or press Esc / Cancel).";
+      } else {
+        const towerTag = store.challengeMode.launchTowerActive ? " [Launch Tower Expanded Range]" : "";
+        challengeModeStatusEl.textContent =
+          `Origin [${store.challengeMode.originHexKey}]${towerTag}: Click any highlighted target hex (${store.challengeMode.validTargetKeys.length} valid).`;
+      }
+    } else {
+      challengeModeStatusEl.classList.add("hidden");
+      challengeModeStatusEl.textContent = "";
+    }
+  }
 
   if (!isHosted) {
     roleEligibilityHintEl.textContent = "Sign in & load a hosted campaign to issue or answer challenges.";
-  } else if (store.getActiveRole() === "organizer") {
-    roleEligibilityHintEl.textContent = "GM mode: you can issue or answer challenges across any mapped role/region.";
+  } else if (isGM) {
+    roleEligibilityHintEl.textContent = "GM mode: issue challenges or edit, force-resolve, or cancel/delete any challenge.";
   } else if (eligibleRegionIds.length > 0) {
     const names = eligibleRegionIds.map(getRegionName).join(", ");
-    roleEligibilityHintEl.textContent = `Eligible via server role for: ${names}.`;
+    roleEligibilityHintEl.textContent = `Eligible via server role for: ${names}. Click Issue Challenge in Inspector.`;
   } else {
     roleEligibilityHintEl.textContent = "No eligible role assigned yet. Ask the GM to assign your Discord server role.";
   }
@@ -1465,6 +1600,82 @@ function renderChallengesPanel() {
       card.appendChild(actions);
     }
 
+    if (isGM) {
+      const gmBar = document.createElement("div");
+      gmBar.className = "gm-challenge-toolbar";
+
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "btn btn-secondary btn-sm";
+      editBtn.textContent = "Edit";
+      editBtn.addEventListener("click", () => openEditChallengeModal(chal));
+
+      const forceAttBtn = document.createElement("button");
+      forceAttBtn.type = "button";
+      forceAttBtn.className = "btn btn-secondary btn-sm";
+      forceAttBtn.textContent = "Force Attacker";
+      forceAttBtn.addEventListener("click", async () => {
+        try {
+          if (store.map.hexes[chal.target_hex] && chal.attacker_region_id) {
+            store.setHexControl(chal.target_hex, chal.attacker_region_id);
+          }
+          await updateCampaignChallenge(chal.id, { status: "RESOLVED", winner_side: "attacker" });
+          if (store.activeCampaign) await saveHostedCampaign(store.activeCampaign.id, { mapData: store.map });
+          await refreshCampaignChallenges(store.activeCampaign.id);
+          await dispatchChallengeDiscordPost({
+            eventType: "RESOLVED",
+            challenge: chal,
+            winnerRegionName: getRegionName(chal.attacker_region_id)
+          });
+          setStatus(`GM force-resolved: Attacker claimed ${chal.target_hex}.`, "success");
+        } catch (err) {
+          setStatus(err.message || "Could not force-resolve challenge.", "error");
+        }
+      });
+
+      const forceDefBtn = document.createElement("button");
+      forceDefBtn.type = "button";
+      forceDefBtn.className = "btn btn-secondary btn-sm";
+      forceDefBtn.textContent = "Force Defender";
+      forceDefBtn.addEventListener("click", async () => {
+        try {
+          if (store.map.hexes[chal.origin_hex] && chal.target_region_id) {
+            store.setHexControl(chal.origin_hex, chal.target_region_id);
+          }
+          await updateCampaignChallenge(chal.id, { status: "RESOLVED", winner_side: "defender" });
+          if (store.activeCampaign) await saveHostedCampaign(store.activeCampaign.id, { mapData: store.map });
+          await refreshCampaignChallenges(store.activeCampaign.id);
+          await dispatchChallengeDiscordPost({
+            eventType: "RESOLVED",
+            challenge: chal,
+            winnerRegionName: getRegionName(chal.target_region_id)
+          });
+          setStatus(`GM force-resolved: Defender held ${chal.target_hex}.`, "success");
+        } catch (err) {
+          setStatus(err.message || "Could not force-resolve challenge.", "error");
+        }
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn btn-secondary btn-sm";
+      delBtn.textContent = "Cancel / Delete";
+      delBtn.addEventListener("click", async () => {
+        if (!window.confirm(`Cancel and delete challenge [${chal.origin_hex}] → [${chal.target_hex}]?`)) return;
+        try {
+          await deleteCampaignChallenge(chal.id);
+          store.removeChallengeLocal(chal.id);
+          await refreshCampaignChallenges(store.activeCampaign.id);
+          setStatus("Challenge deleted.", "info");
+        } catch (err) {
+          setStatus(err.message || "Could not delete challenge.", "error");
+        }
+      });
+
+      gmBar.append(editBtn, forceAttBtn, forceDefBtn, delBtn);
+      card.appendChild(gmBar);
+    }
+
     challengesListEl.appendChild(card);
   }
 }
@@ -1475,6 +1686,16 @@ async function dispatchChallengeDiscordPost({ eventType, challenge, winnerRegion
   if (!channelId || !store.activeCampaign) return;
 
   const campTitle = store.activeCampaign.title || store.map?.title || "Crusade Campaign";
+  const attackerDisplay =
+    store.memberNicknames?.[challenge.attacker_user_id] ||
+    store.memberNicknames?.[challenge.attacker_name] ||
+    challenge.attacker_name ||
+    "Commander";
+  const defenderDisplay =
+    (challenge.defender_user_id && store.memberNicknames?.[challenge.defender_user_id]) ||
+    (challenge.defender_name && store.memberNicknames?.[challenge.defender_name]) ||
+    challenge.defender_name ||
+    "Defender";
   const attackerRegion = getRegionName(challenge.attacker_region_id);
   const defenderRegion = getRegionName(challenge.target_region_id);
   const mapUrl = window.location.origin + window.location.pathname;
@@ -1486,7 +1707,7 @@ async function dispatchChallengeDiscordPost({ eventType, challenge, winnerRegion
       description: `**${attackerRegion}** (\`${challenge.origin_hex}\`) has challenged **${defenderRegion}** (\`${challenge.target_hex}\`)!`,
       color: 0xf59e0b,
       fields: [
-        { name: "Challenger", value: challenge.attacker_name || "Commander", inline: true },
+        { name: "Challenger", value: attackerDisplay, inline: true },
         { name: "Phase", value: `Phase ${challenge.phase || 1}`, inline: true },
         { name: "Contested Hex", value: `\`${challenge.target_hex}\``, inline: true }
       ],
@@ -1498,8 +1719,8 @@ async function dispatchChallengeDiscordPost({ eventType, challenge, winnerRegion
       description: `**${winnerRegionName}** won the battle for \`${challenge.target_hex}\` (${attackerRegion} vs ${defenderRegion})!`,
       color: 0x22c55e,
       fields: [
-        { name: "Challenger", value: challenge.attacker_name || "Commander", inline: true },
-        { name: "Defender", value: challenge.defender_name || "Defender", inline: true },
+        { name: "Challenger", value: attackerDisplay, inline: true },
+        { name: "Defender", value: defenderDisplay, inline: true },
         { name: "Phase", value: `Phase ${challenge.phase || 1}`, inline: true }
       ],
       footer: { text: `Mapageddon GxG • Map updated live` }
@@ -1521,82 +1742,70 @@ async function refreshCampaignChallenges(campaignId) {
   store.setChallenges(rows);
 }
 
-function openIssueChallengeModal() {
-  const eligibleIds = store.getEligibleRegionIdsForUser();
-  if (!store.activeCampaign || eligibleIds.length === 0) return;
-
-  chalAttackerRegionSelect.innerHTML = "";
-  for (const regId of eligibleIds) {
+function populateRegionSelect(selectEl, selectedValue = "", includeEmpty = false) {
+  if (!selectEl) return;
+  selectEl.innerHTML = "";
+  if (includeEmpty) {
+    const emptyOpt = document.createElement("option");
+    emptyOpt.value = "";
+    emptyOpt.textContent = "Unclaimed / None";
+    selectEl.appendChild(emptyOpt);
+  }
+  for (const reg of store.getRegions()) {
     const opt = document.createElement("option");
-    opt.value = regId;
-    opt.textContent = getRegionName(regId);
-    chalAttackerRegionSelect.appendChild(opt);
+    opt.value = reg.id;
+    opt.textContent = reg.name;
+    selectEl.appendChild(opt);
   }
-
-  const selKey = store.selectedHexKey || "00,00";
-  const selHex = store.map.hexes[selKey];
-  if (selHex && store.canIssueChallengeForRegion(selHex.state?.control)) {
-    chalOriginHexInput.value = selHex.key;
-    chalTargetHexInput.value = "";
-  } else {
-    chalOriginHexInput.value = "";
-    chalTargetHexInput.value = selHex ? selHex.key : "";
-  }
-
-  chalPhaseSelect.value = String(store.activeCampaign.phase || 1);
-  issueChallengeModalEl.classList.remove("hidden");
+  selectEl.value = selectedValue || "";
 }
 
-function closeIssueChallengeModal() {
-  issueChallengeModalEl.classList.add("hidden");
+function openEditChallengeModal(chal) {
+  if (!chal || store.getActiveRole() !== "organizer") return;
+  editingChallengeId = chal.id;
+  populateRegionSelect(editChalAttackerRegionSelect, chal.attacker_region_id || "", true);
+  populateRegionSelect(editChalTargetRegionSelect, chal.target_region_id || "", true);
+  editChalOriginHexInput.value = chal.origin_hex || "";
+  editChalTargetHexInput.value = chal.target_hex || "";
+  editChalPhaseSelect.value = String(chal.phase || 1);
+  editChalStatusSelect.value = chal.status || "OPEN";
+  editChallengeModalEl?.classList.remove("hidden");
 }
 
-btnOpenChallengeModal.addEventListener("click", openIssueChallengeModal);
-btnCloseChallengeModal.addEventListener("click", closeIssueChallengeModal);
-btnCancelChallengeModal.addEventListener("click", closeIssueChallengeModal);
+function closeEditChallengeModal() {
+  editingChallengeId = null;
+  editChallengeModalEl?.classList.add("hidden");
+}
 
-btnSubmitChallenge.addEventListener("click", async () => {
-  if (!store.activeCampaign || !store.user) return;
-  const attackerRegionId = chalAttackerRegionSelect.value;
-  if (!store.canIssueChallengeForRegion(attackerRegionId)) {
-    setStatus("Your current server role is not mapped to this region.", "error");
-    return;
-  }
+btnCloseEditChallengeModal?.addEventListener("click", closeEditChallengeModal);
+btnCancelEditChallengeModal?.addEventListener("click", closeEditChallengeModal);
 
-  const originHex = (chalOriginHexInput.value || "").trim();
-  const targetHex = (chalTargetHexInput.value || "").trim();
+btnSaveEditChallenge?.addEventListener("click", async () => {
+  if (!editingChallengeId || !store.activeCampaign || store.getActiveRole() !== "organizer") return;
+  const originHex = (editChalOriginHexInput.value || "").trim();
+  const targetHex = (editChalTargetHexInput.value || "").trim();
   if (!originHex || !targetHex) {
-    setStatus("Enter both an Origin Hex and a Target Hex.", "error");
+    setStatus("Origin hex and target hex are required.", "error");
     return;
   }
-
-  const targetRegionId = store.map.hexes[targetHex]?.state?.control || "";
-  const profile = store.userProfile || extractDiscordProfile(store.user);
 
   try {
-    btnSubmitChallenge.disabled = true;
-    const createdChal = await createCampaignChallenge({
-      campaign_id: store.activeCampaign.id,
-      attacker_user_id: store.user.id,
-      attacker_name: profile?.username || "Challenger",
-      attacker_region_id: attackerRegionId,
-      target_region_id: targetRegionId,
+    btnSaveEditChallenge.disabled = true;
+    await updateCampaignChallenge(editingChallengeId, {
+      attacker_region_id: editChalAttackerRegionSelect.value || "",
+      target_region_id: editChalTargetRegionSelect.value || "",
       origin_hex: originHex,
       target_hex: targetHex,
-      phase: Number.parseInt(chalPhaseSelect.value, 10) || 1,
-      status: "OPEN"
+      phase: Number.parseInt(editChalPhaseSelect.value, 10) || 1,
+      status: editChalStatusSelect.value || "OPEN"
     });
-    closeIssueChallengeModal();
+    closeEditChallengeModal();
     await refreshCampaignChallenges(store.activeCampaign.id);
-    await dispatchChallengeDiscordPost({
-      eventType: "ISSUED",
-      challenge: createdChal
-    });
-    setStatus(`Challenge posted: [${originHex}] → [${targetHex}]!`, "success");
+    setStatus("Updated challenge details.", "success");
   } catch (err) {
-    setStatus(err.message || "Could not post challenge.", "error");
+    setStatus(err.message || "Could not update challenge.", "error");
   } finally {
-    btnSubmitChallenge.disabled = false;
+    btnSaveEditChallenge.disabled = false;
   }
 });
 
@@ -1714,7 +1923,7 @@ function syncUI() {
   renderChallengesPanel();
   renderRegionControls();
   renderOverlayControls();
-  renderer.render(store.map, store.presetPack, store.selectedHexKey, store.overlays);
+  renderer.render(store.map, store.presetPack, store.selectedHexKey, store.overlays, store.challengeMode);
 
   if (!view.initialized || prevGridSig !== `${width}x${height}`) {
     resetViewport(true);

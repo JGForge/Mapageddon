@@ -212,6 +212,62 @@ export function getHexCenter(c, r, hexRadius = 24, padX = 36, padY = 36) {
   return { x, y };
 }
 
+
+/**
+ * Odd-Q vertical offset neighbors for column c, row r.
+ * Even columns (c % 2 === 0) and odd columns (c % 2 === 1) have distinct diagonal offsets.
+ */
+export function getOddQNeighbors(c, r, width = 17, height = 17) {
+  const col = Number(c);
+  const row = Number(r);
+  if (!Number.isInteger(col) || !Number.isInteger(row)) return [];
+
+  const evenColDeltas = [
+    [+1, 0],
+    [+1, -1],
+    [0, -1],
+    [-1, -1],
+    [-1, 0],
+    [0, +1]
+  ];
+
+  const oddColDeltas = [
+    [+1, +1],
+    [+1, 0],
+    [0, -1],
+    [-1, 0],
+    [-1, +1],
+    [0, +1]
+  ];
+
+  const deltas = Math.abs(col) % 2 === 0 ? evenColDeltas : oddColDeltas;
+  const out = [];
+  for (const [dc, dr] of deltas) {
+    const nc = col + dc;
+    const nr = row + dr;
+    if (nc >= 0 && nr >= 0 && nc < Number(width) && nr < Number(height)) {
+      out.push(formatHexKey(nc, nr));
+    }
+  }
+  return out;
+}
+
+/**
+ * Axial distance helper for Odd-Q vertical coordinates.
+ */
+export function getOddQDistance(a, b) {
+  if (!a || !b) return Infinity;
+  const toCube = (c, r) => {
+    const x = c;
+    const z = r - ((c - (c & 1)) / 2);
+    const y = -x - z;
+    return { x, y, z };
+  };
+  const ca = toCube(Number(a.c), Number(a.r));
+  const cb = toCube(Number(b.c), Number(b.r));
+  return Math.max(Math.abs(ca.x - cb.x), Math.abs(ca.y - cb.y), Math.abs(ca.z - cb.z));
+}
+
 export function getFlatHexPoints(cx, cy, hexRadius = 24) {
   const pts = [];
   for (let i = 0; i < 6; i += 1) {

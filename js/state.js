@@ -3,7 +3,7 @@
  */
 
 import { CORE_PRESET_PACK, getFeaturePreset } from "./presets.js";
-import { createBlankMap, resizeMapDocument, validateHexKey } from "./map.js";
+import { createBlankMap, resizeMapDocument, validateHexKey, getOddQNeighbors } from "./map.js";
 import { getDefaultViewOverlays, OVERLAY_REGISTRY } from "./overlays.js";
 
 const DEFAULT_REGIONS = [
@@ -45,10 +45,21 @@ export class EditorStore {
     this.discordGuildId = "";
     this.serverRoles = [];
     this.roleRegionMap = {};
+    this.memberNicknames = {};
     this.notifyChannelId = "";
     this.notifyChannelName = "";
     this.guildChannels = [];
     this.challenges = [];
+
+    // v3.2.3 Interactive Map Challenge Issuance state
+    this.challengeMode = {
+      active: false,
+      step: "select_origin", // "select_origin" | "select_target"
+      originHexKey: null,
+      attackerRegionId: null,
+      validTargetKeys: [],
+      launchTowerActive: false
+    };
 
     this.listeners = new Set();
   }
@@ -127,13 +138,24 @@ export class EditorStore {
     this.emit();
   }
 
-  setDiscordGuildConfig({ guildId, serverRoles, roleRegionMap, notifyChannelId, notifyChannelName, guildChannels } = {}) {
+  setDiscordGuildConfig({
+    guildId,
+    serverRoles,
+    roleRegionMap,
+    notifyChannelId,
+    notifyChannelName,
+    guildChannels,
+    memberNicknames
+  } = {}) {
     if (typeof guildId === "string") this.discordGuildId = guildId;
     if (Array.isArray(serverRoles)) this.serverRoles = [...serverRoles];
     if (roleRegionMap && typeof roleRegionMap === "object") this.roleRegionMap = { ...roleRegionMap };
     if (typeof notifyChannelId === "string") this.notifyChannelId = notifyChannelId;
     if (typeof notifyChannelName === "string") this.notifyChannelName = notifyChannelName;
     if (Array.isArray(guildChannels)) this.guildChannels = [...guildChannels];
+    if (memberNicknames && typeof memberNicknames === "object") {
+      this.memberNicknames = { ...this.memberNicknames, ...memberNicknames };
+    }
     if (this.map) {
       this.map.discordConfig = {
         guildId: this.discordGuildId,
@@ -160,6 +182,159 @@ export class EditorStore {
     this.challenges = Array.isArray(challenges) ? challenges : [];
     this.emit();
   }
+
+  getMemberDisplayName(member) {
+    if (!member) return "Commander";
+    const nick =
+      (member.user_id && this.memberNicknames?.[member.user_id]) ||
+      member.nickname ||
+      member.nick ||
+      "";
+    const cleanNick = String(nick || "").trim();
+    const cleanUser = String(member.discord_username || "").trim();
+    return cleanNick || cleanUser || "Commander";
+  }
+
+  getActivePlayerDisplayName() {
+    if (!this.user) return "Commander";
+    const member = (this.campaignMembers || []).find((m) => m.user_id === this.user.id);
+    const nickFromMap = this.memberNicknames?.[this.user.id] || member?.nickname || "";
+    const meta = this.user.user_metadata || {};
+    const fallbackName =
+      meta.custom_claims?.global_name ||
+      meta.full_name ||
+      meta.name ||
+      meta.preferred_username ||
+      member?.discord_username ||
+      "Commander";
+    return String(nickFromMap || "").trim() || String(fallbackName || "").trim() || "Commander";
+  }
+
+  hexHasLaunchTower(hex) {
+    if (!hex || !Array.isArray(hex.features)) return false;
+    return hex.features.some(
+      (f) => String(f.presetId || "").toLowerCase() === "launch_tower" ||
+             String(f.name || "").toLowerCase().includes("launch tower")
+    );
+  }
+
+  hasLaunchTowerForRegion(regionId) {
+    if (!regionId) return false;
+    return Object.values(this.map?.hexes || {}).some(
+      (h) => h.state?.control === regionId && this.hexHasLaunchTower(h)
+    );
+  }
+
+  computeValidChallengeTargets(originHexKey, attackerRegionId) {
+    const originHex = this.map?.hexes?.[originHexKey];
+    if (!originHex || !attackerRegionId) return { targets: [], launchTowerActive: false };
+
+    const width = this.map?.grid?.width || 17;
+    const height = this.map?.grid?.height || 17;
+    const originHasTower = this.hexHasLaunchTower(originHex);
+    const regionHasTower = this.hasLaunchTowerForRegion(attackerRegionId);
+    const launchTowerActive = originHasTower || regionHasTower;
+
+    const validSet = new Set();
+
+    // Standard adjacent non-friendly hexes
+    const neighbors = getOddQNeighbors(originHex.c, originHex.r, width, height);
+    for (const nKey of neighbors) {
+      const nHex = this.map?.hexes?.[nKey];
+      if (!nHex) continue;
+      if (nHex.state?.control !== attackerRegionId) {
+        validSet.add(nKey);
+      }
+    }
+
+    // Launch Tower expanded targeting: any non-friendly hex on the map
+    if (launchTowerActive) {
+      for (const [key, hex] of Object.entries(this.map?.hexes || {})) {
+        if (key === originHexKey) continue;
+        if (hex.state?.control !== attackerRegionId) {
+          validSet.add(key);
+        }
+      }
+    }
+
+    return {
+      targets: Array.from(validSet),
+      launchTowerActive
+    };
+  }
+
+  enterChallengeMode() {
+    this.challengeMode = {
+      active: true,
+      step: "select_origin",
+      originHexKey: null,
+      attackerRegionId: null,
+      validTargetKeys: [],
+      launchTowerActive: false
+    };
+    this.emit();
+  }
+
+  selectChallengeOrigin(hexKey) {
+    const hex = this.map?.hexes?.[hexKey];
+    if (!hex) return { ok: false, reason: "Invalid hex selected." };
+    const ownerRegionId = hex.state?.control || "";
+    if (!ownerRegionId || !this.canIssueChallengeForRegion(ownerRegionId)) {
+      return {
+        ok: false,
+        reason: "Select a hex controlled by an alliance/region your role permits."
+      };
+    }
+
+    const { targets, launchTowerActive } = this.computeValidChallengeTargets(hexKey, ownerRegionId);
+    if (targets.length === 0) {
+      return {
+        ok: false,
+        reason: `No valid opposing target hexes available from [${hexKey}].`
+      };
+    }
+
+    this.challengeMode = {
+      active: true,
+      step: "select_target",
+      originHexKey: hexKey,
+      attackerRegionId: ownerRegionId,
+      validTargetKeys: targets,
+      launchTowerActive
+    };
+    this.selectedHexKey = hexKey;
+    this.emit();
+    return { ok: true, targets, launchTowerActive };
+  }
+
+  exitChallengeMode() {
+    this.challengeMode = {
+      active: false,
+      step: "select_origin",
+      originHexKey: null,
+      attackerRegionId: null,
+      validTargetKeys: [],
+      launchTowerActive: false
+    };
+    this.emit();
+  }
+
+  upsertChallengeLocal(challengeRow) {
+    if (!challengeRow?.id) return;
+    const existingIdx = (this.challenges || []).findIndex((c) => c.id === challengeRow.id);
+    if (existingIdx >= 0) {
+      this.challenges[existingIdx] = { ...this.challenges[existingIdx], ...challengeRow };
+    } else {
+      this.challenges = [challengeRow, ...(this.challenges || [])];
+    }
+    this.emit();
+  }
+
+  removeChallengeLocal(challengeId) {
+    this.challenges = (this.challenges || []).filter((c) => c.id !== challengeId);
+    this.emit();
+  }
+
 
   getEligibleRegionIdsForUser() {
     const regions = this.getRegions().map((r) => r.id);

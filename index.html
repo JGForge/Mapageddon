@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mapageddon GxG v3.2.2 — Hex Map Editor</title>
+  <title>Mapageddon GxG v3.2.3 — Hex Map Editor</title>
   <link rel="stylesheet" href="css/editor.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-brand">
-      <h1>Mapageddon GxG <span class="badge">v3.2.2</span></h1>
+      <h1>Mapageddon GxG <span class="badge">v3.2.3</span></h1>
       <input
         type="text"
         id="map-title-input"
@@ -164,11 +164,8 @@
         <div class="section-body">
           <div class="section-subbar">
             <span class="hint" id="role-eligibility-hint" style="margin:0; flex:1;">
-              Sign in &amp; join a hosted campaign to issue or answer challenges by role.
+              Use <strong>Issue Challenge</strong> in the right Inspector panel to click an origin hex and a valid target hex on the map.
             </span>
-            <button id="btn-open-challenge-modal" type="button" class="btn btn-primary btn-sm">
-              + Issue
-            </button>
           </div>
           <div id="challenges-list" class="challenges-list" style="margin-top:8px;"></div>
         </div>
@@ -331,10 +328,21 @@
 
       <section class="panel-section" data-section-id="hex-inspector">
         <button type="button" class="section-collapse-header" aria-expanded="true">
-          <span class="section-title-text">Hex Inspector</span>
+          <span class="section-title-text">Hex Inspector &amp; Challenge</span>
           <span class="section-chevron" aria-hidden="true">▾</span>
         </button>
         <div class="section-body">
+          <div class="challenge-mode-box" id="inspector-challenge-box">
+            <div class="challenge-mode-actions">
+              <button id="btn-enter-challenge-mode" type="button" class="btn btn-primary btn-sm" style="flex:1;">
+                Issue Challenge
+              </button>
+              <button id="btn-cancel-challenge-mode" type="button" class="btn btn-secondary btn-sm hidden">
+                Cancel (Esc)
+              </button>
+            </div>
+            <div id="challenge-mode-status" class="challenge-mode-status hidden"></div>
+          </div>
           <div id="inspector-empty" class="empty-state">
             No hex selected. Click a hex on the grid to inspect or edit notes.
           </div>
@@ -494,29 +502,33 @@
     </div>
   </div>
 
-  <!-- Issue Challenge Modal -->
-  <div id="issue-challenge-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="challenge-modal-title">
+  <!-- GM Edit Challenge Modal -->
+  <div id="edit-challenge-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="edit-challenge-modal-title">
     <div class="modal-card">
       <div class="modal-header">
-        <h2 id="challenge-modal-title">Issue Territory Challenge</h2>
-        <button type="button" id="btn-close-challenge-modal" class="icon-btn" aria-label="Close modal">✕</button>
+        <h2 id="edit-challenge-modal-title">GM: Edit Challenge</h2>
+        <button type="button" id="btn-close-edit-challenge-modal" class="icon-btn" aria-label="Close modal">✕</button>
       </div>
       <div class="modal-body">
         <div class="field-group">
-          <label for="chal-attacker-region">Your Role / Region</label>
-          <select id="chal-attacker-region" class="input-control"></select>
+          <label for="edit-chal-attacker-region">Attacker Region</label>
+          <select id="edit-chal-attacker-region" class="input-control"></select>
         </div>
         <div class="field-group">
-          <label for="chal-origin-hex">Origin Hex (Your Controlled Tile)</label>
-          <input type="text" id="chal-origin-hex" class="input-control" placeholder="e.g. 05,08" />
+          <label for="edit-chal-target-region">Target Region</label>
+          <select id="edit-chal-target-region" class="input-control"></select>
         </div>
         <div class="field-group">
-          <label for="chal-target-hex">Target Hex (Opposing Tile)</label>
-          <input type="text" id="chal-target-hex" class="input-control" placeholder="e.g. 06,07" />
+          <label for="edit-chal-origin-hex">Origin Hex</label>
+          <input type="text" id="edit-chal-origin-hex" class="input-control" />
         </div>
         <div class="field-group">
-          <label for="chal-phase-select">Battle Phase / Points</label>
-          <select id="chal-phase-select" class="input-control">
+          <label for="edit-chal-target-hex">Target Hex</label>
+          <input type="text" id="edit-chal-target-hex" class="input-control" />
+        </div>
+        <div class="field-group">
+          <label for="edit-chal-phase-select">Battle Phase</label>
+          <select id="edit-chal-phase-select" class="input-control">
             <option value="1">Phase 1 — 500 pts</option>
             <option value="2">Phase 2 — 1000 pts</option>
             <option value="3">Phase 3 — 1500 pts</option>
@@ -524,13 +536,17 @@
             <option value="5">Final Conflict — 3000 pts</option>
           </select>
         </div>
-        <p class="hint" id="chal-stakes-preview">
-          Win: Your region claims Target Hex. Loss: Defender claims Origin Hex.
-        </p>
+        <div class="field-group">
+          <label for="edit-chal-status-select">Status</label>
+          <select id="edit-chal-status-select" class="input-control">
+            <option value="OPEN">OPEN</option>
+            <option value="RESOLVED">RESOLVED</option>
+          </select>
+        </div>
       </div>
       <div class="modal-footer">
-        <button type="button" id="btn-cancel-challenge-modal" class="btn btn-secondary">Cancel</button>
-        <button type="button" id="btn-submit-challenge" class="btn btn-primary">Post Challenge</button>
+        <button type="button" id="btn-cancel-edit-challenge-modal" class="btn btn-secondary">Cancel</button>
+        <button type="button" id="btn-save-edit-challenge" class="btn btn-primary">Save Changes</button>
       </div>
     </div>
   </div>

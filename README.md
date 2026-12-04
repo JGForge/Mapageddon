@@ -1,10 +1,6 @@
-# Mapageddon GxG v3.2.2 — Collapsible UI & Discord Challenge Channel Notifications
+# Mapageddon GxG v3.2.3 — Map-Click Challenge Mode, Roster Nicknames & GM Challenge Controls
 
-## New in v3.2.2
-1. **Collapsible Sidebar Sections:** Every section across the left and right sidebars (`Hosted Campaign`, `Challenges`, `Interaction Mode`, `Territories & Regions`, `Map Overlays`, `Grid Dimensions`, `Terrain Presets`, `Feature Presets`, and `Hex Inspector`) has a clickable chevron header that persists open/closed state in `localStorage`.
-2. **Full Left & Right Sidebar Collapse:** Collapse either or both sidebars into sleek vertical edge rails (`Tools` / `Inspector`) so the map can fill nearly the full screen width, with state persisted in `localStorage`.
-3. **Discord Challenge Channel Selector & Auto-Posts:**
-   - Under **GM Bot Role & Channel Setup**, click **Sync Server** to fetch both your Discord server roles and visible text channels.
-   - Choose a channel in **Challenge Notifications Channel** and click **Save Campaign**.
-   - Issuing or resolving a territory challenge automatically posts an embed to that channel via the updated `discord-guild-roles` Edge Function.
-   - **Bot Permissions & Secret:** Ensure `DISCORD_BOT_TOKEN` is set in Supabase Edge Function secrets and that the Mapageddon bot has **View Channel** and **Send Messages** permissions in the target channel (no new SQL table changes required; channel ID is stored inside `map_data.discordConfig`).
+## What's New in v3.2.3
+1. **Interactive Map-Click Challenge Mode:** Click **Issue Challenge** in the right Inspector panel, click a controlled origin hex to highlight valid opposing targets (including **Launch Tower** expanded range across the map), and click a highlighted target to issue the challenge (`Esc` or **Cancel** exits Challenge Mode).
+2. **GM Roster & Server Nickname Sync:** Syncing a Discord server pulls member server nicknames (`nick`) via `discord-guild-roles` for display in the roster and consistent use in Discord challenge notification embeds.
+3. **GM Challenge Management:** Organizers can **Edit**, **Force Attacker**, **Force Defender**, or **Cancel / Delete** challenges directly from challenge cards.
