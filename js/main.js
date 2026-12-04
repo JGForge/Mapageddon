@@ -138,7 +138,6 @@ const btnSyncBotGuilds = document.getElementById("btn-sync-bot-guilds");
 const gmGuildSelect = document.getElementById("gm-guild-select");
 const gmGuildIdInput = document.getElementById("gm-guild-id-input");
 const gmNotifyChannelSelect = document.getElementById("gm-notify-channel-select");
-const gmServerRolesInput = document.getElementById("gm-server-roles-input");
 
 const activeChallengesCountEl = document.getElementById("active-challenges-count");
 const roleEligibilityHintEl = document.getElementById("role-eligibility-hint");
@@ -1486,19 +1485,6 @@ async function runBotGuildSync(explicitGuildId = "") {
 
 btnSyncBotGuilds.addEventListener("click", () => runBotGuildSync());
 
-btnSaveRoleConfig.addEventListener("click", () => {
-  const parsedRoles = (gmServerRolesInput.value || "").split(",").map((s) => s.trim()).filter(Boolean);
-  const nextMap = {};
-  for (const r of parsedRoles) {
-    if (store.roleRegionMap?.[r]) nextMap[r] = store.roleRegionMap[r];
-  }
-  store.setDiscordGuildConfig({
-    guildId: gmGuildIdInput.value.trim(),
-    serverRoles: parsedRoles,
-    roleRegionMap: nextMap
-  });
-  setStatus("Saved Discord server role mapping.", "success");
-});
 
 function renderChallengesPanel() {
   const isHosted = Boolean(store.activeCampaign && store.user);
