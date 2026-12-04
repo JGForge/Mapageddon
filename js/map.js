@@ -1,209 +1,214 @@
 /**
- * Core map model, coordinate formatting, Odd-Q vertical hex grid math,
- * and non-destructive grid resizing utilities.
+ * Odd-Q vertical hex grid math, coordinate formatting, map creation,
+ * grid resizing/analysis, and key validation for Mapageddon GxG v3.2.
  */
 
-export const GRID_WIDTH = 17;
-export const GRID_HEIGHT = 17;
-export const MIN_GRID_SIZE = 1;
-export const MAX_GRID_SIZE = 100;
-export const GRID_ORIENTATION = "odd-q";
-export const CURRENT_SCHEMA_VERSION = 1;
+import { CORE_PRESET_PACK } from "./presets.js";
 
-export function padCoord(n) {
-  const width = n >= 100 ? String(n).length : 2;
-  return String(n).padStart(width, "0");
+export function formatHexKey(c, r) {
+  const col = Math.max(0, Math.floor(Number(c) || 0));
+  const row = Math.max(0, Math.floor(Number(r) || 0));
+  return `${String(col).padStart(2, "0")},${String(row).padStart(2, "0")}`;
 }
 
-export function toHexKey(c, r) {
-  return `${padCoord(c)},${padCoord(r)}`;
+export function parseHexKey(hexKey) {
+  if (typeof hexKey !== "string") return null;
+  const parts = hexKey.split(",");
+  if (parts.length !== 2) return null;
+  const c = Number.parseInt(parts[0], 10);
+  const r = Number.parseInt(parts[1], 10);
+  if (!Number.isInteger(c) || !Number.isInteger(r) || c < 0 || r < 0) return null;
+  return { c, r };
 }
 
-export function parseHexKey(key) {
-  const [cStr, rStr] = key.split(",");
+export function validateHexKey(hexKey, width, height) {
+  const parsed = parseHexKey(hexKey);
+  if (!parsed) return false;
+  return parsed.c < Number(width) && parsed.r < Number(height);
+}
+
+export function createBlankHex(c, r, defaultTerrain = "plains", revealed = true) {
+  const key = formatHexKey(c, r);
   return {
-    c: Number.parseInt(cStr, 10),
-    r: Number.parseInt(rStr, 10)
-  };
-}
-
-export function isValidCoord(c, r, width = GRID_WIDTH, height = GRID_HEIGHT) {
-  return (
-    Number.isInteger(c) &&
-    Number.isInteger(r) &&
-    c >= 0 &&
-    c < width &&
-    r >= 0 &&
-    r < height
-  );
-}
-
-export function getOddQNeighbors(c, r, width = GRID_WIDTH, height = GRID_HEIGHT) {
-  const isOddCol = (c & 1) === 1;
-
-  const deltas = isOddCol
-    ? [
-        [0, -1],
-        [1, 0],
-        [1, 1],
-        [0, 1],
-        [-1, 1],
-        [-1, 0]
-      ]
-    : [
-        [0, -1],
-        [1, -1],
-        [1, 0],
-        [0, 1],
-        [-1, 0],
-        [-1, -1]
-      ];
-
-  const neighbors = [];
-  for (const [dc, dr] of deltas) {
-    const nc = c + dc;
-    const nr = r + dr;
-    if (isValidCoord(nc, nr, width, height)) {
-      neighbors.push({ c: nc, r: nr, key: toHexKey(nc, nr) });
-    }
-  }
-  return neighbors;
-}
-
-export function createBlankHex(c, r) {
-  return {
-    key: toHexKey(c, r),
+    key,
     c,
     r,
-    terrain: "empty",
+    terrain: defaultTerrain,
     features: [],
     state: {
-      revealed: true,
-      contested: false,
       control: null,
-      gmNotes: "",
+      revealed: Boolean(revealed),
+      contested: false,
       playerNotes: "",
-      history: []
+      gmNotes: ""
     }
   };
 }
 
-export function createBlankMap(
-  title = `Untitled ${GRID_WIDTH}x${GRID_HEIGHT} Sector`,
-  width = GRID_WIDTH,
-  height = GRID_HEIGHT,
-  regions = []
-) {
-  const now = new Date().toISOString();
+/**
+ * Creates a blank MapDocument.
+ * Accepts either an options object { width, height, orientation, presetPackId, title, revealed }
+ * or positional arguments (width, height, orientation, presetPackId).
+ */
+export function createBlankMap(optionsOrWidth = {}, heightArg, orientationArg, presetPackIdArg) {
+  let width = 17;
+  let height = 17;
+  let orientation = "odd-q";
+  let presetPackId = CORE_PRESET_PACK.id;
+  let title = "Untitled 17x17 Sector";
+  let revealed = true;
+
+  if (typeof optionsOrWidth === "number") {
+    width = optionsOrWidth;
+    height = Number.isInteger(heightArg) ? heightArg : 17;
+    orientation = orientationArg || "odd-q";
+    presetPackId = presetPackIdArg || CORE_PRESET_PACK.id;
+  } else if (optionsOrWidth && typeof optionsOrWidth === "object") {
+    width = Number.isInteger(optionsOrWidth.width) ? optionsOrWidth.width : 17;
+    height = Number.isInteger(optionsOrWidth.height) ? optionsOrWidth.height : 17;
+    orientation = optionsOrWidth.orientation || "odd-q";
+    presetPackId = optionsOrWidth.presetPackId || CORE_PRESET_PACK.id;
+    title = optionsOrWidth.title || `Untitled ${width}x${height} Sector`;
+    revealed = optionsOrWidth.revealed !== undefined ? Boolean(optionsOrWidth.revealed) : true;
+  }
+
+  width = Math.max(1, Math.min(100, Math.floor(width)));
+  height = Math.max(1, Math.min(100, Math.floor(height)));
+
+  const defaultTerrain = CORE_PRESET_PACK.terrains[0]?.id || "plains";
   const hexes = {};
 
-  for (let c = 0; c < width; c++) {
-    for (let r = 0; r < height; r++) {
-      const hex = createBlankHex(c, r);
+  for (let c = 0; c < width; c += 1) {
+    for (let r = 0; r < height; r += 1) {
+      const hex = createBlankHex(c, r, defaultTerrain, revealed);
       hexes[hex.key] = hex;
     }
   }
 
   return {
-    schemaVersion: CURRENT_SCHEMA_VERSION,
-    id: generateMapId(),
+    version: "3.2",
     title,
-    createdAt: now,
-    updatedAt: now,
+    presetPackId,
     grid: {
       width,
       height,
-      orientation: GRID_ORIENTATION
+      orientation
     },
-    hexes,
-    metadata: {
-      regions: Array.isArray(regions) ? regions.map((reg) => ({ ...reg })) : []
-    }
+    regions: [],
+    discordConfig: {
+      guildId: "",
+      serverRoles: [],
+      roleRegionMap: {}
+    },
+    hexes
   };
 }
 
-export function analyzeGridResize(mapDoc, newWidth, newHeight) {
-  const oldWidth = mapDoc.grid.width;
-  const oldHeight = mapDoc.grid.height;
-  const newCount = newWidth * newHeight;
+export function analyzeGridResize(mapDoc, nextWidth, nextHeight) {
+  const oldWidth = mapDoc?.grid?.width || 17;
+  const oldHeight = mapDoc?.grid?.height || 17;
+  const targetW = Math.max(1, Math.min(100, Math.floor(Number(nextWidth) || oldWidth)));
+  const targetH = Math.max(1, Math.min(100, Math.floor(Number(nextHeight) || oldHeight)));
 
-  const removedHexes = [];
-  for (const hex of Object.values(mapDoc.hexes)) {
-    if (hex.c >= newWidth || hex.r >= newHeight) {
-      removedHexes.push(hex);
+  const isShrinking = targetW < oldWidth || targetH < oldHeight;
+  let removedCount = 0;
+  let removedWithContentCount = 0;
+
+  for (const hex of Object.values(mapDoc?.hexes || {})) {
+    if (hex.c >= targetW || hex.r >= targetH) {
+      removedCount += 1;
+      const hasTerrainChanged = hex.terrain && hex.terrain !== (CORE_PRESET_PACK.terrains[0]?.id || "plains");
+      const hasFeatures = Array.isArray(hex.features) && hex.features.length > 0;
+      const hasControl = Boolean(hex.state?.control);
+      const hasNotes = Boolean(hex.state?.playerNotes || hex.state?.gmNotes);
+      if (hasTerrainChanged || hasFeatures || hasControl || hasNotes) {
+        removedWithContentCount += 1;
+      }
     }
   }
-
-  const removedWithContent = removedHexes.filter(
-    (h) =>
-      h.terrain !== "empty" ||
-      (Array.isArray(h.features) && h.features.length > 0) ||
-      Boolean(h.state?.gmNotes) ||
-      Boolean(h.state?.playerNotes) ||
-      Boolean(h.state?.control) ||
-      Boolean(h.state?.contested)
-  );
-
-  const addedCount = Math.max(0, newCount - Math.min(oldWidth, newWidth) * Math.min(oldHeight, newHeight));
-  const isShrinking = newWidth < oldWidth || newHeight < oldHeight;
-  const isExpanding = newWidth > oldWidth || newHeight > oldHeight;
 
   return {
     oldWidth,
     oldHeight,
-    newWidth,
-    newHeight,
-    newCount,
-    addedCount,
-    removedCount: removedHexes.length,
-    removedWithContentCount: removedWithContent.length,
+    targetW,
+    targetH,
     isShrinking,
-    isExpanding
+    removedCount,
+    removedWithContentCount
   };
 }
 
-export function resizeMapDocument(mapDoc, newWidth, newHeight) {
-  const nextHexes = {};
+export function resizeMapDocument(mapDoc, nextWidth, nextHeight) {
+  const targetW = Math.max(1, Math.min(100, Math.floor(Number(nextWidth) || 17)));
+  const targetH = Math.max(1, Math.min(100, Math.floor(Number(nextHeight) || 17)));
+  const orientation = mapDoc?.grid?.orientation || "odd-q";
+  const presetPackId = mapDoc?.presetPackId || CORE_PRESET_PACK.id;
+  const defaultTerrain = CORE_PRESET_PACK.terrains[0]?.id || "plains";
 
-  for (let c = 0; c < newWidth; c++) {
-    for (let r = 0; r < newHeight; r++) {
-      const key = toHexKey(c, r);
-      const existing = mapDoc.hexes[key];
+  const nextHexes = {};
+  for (let c = 0; c < targetW; c += 1) {
+    for (let r = 0; r < targetH; r += 1) {
+      const key = formatHexKey(c, r);
+      const existing = mapDoc?.hexes?.[key];
       if (existing) {
         nextHexes[key] = {
           ...existing,
           key,
           c,
           r,
-          features: Array.isArray(existing.features) ? existing.features : [],
+          features: Array.isArray(existing.features) ? existing.features.map((f) => ({ ...f })) : [],
           state: {
-            revealed: existing.state?.revealed ?? true,
-            contested: existing.state?.contested ?? false,
             control: existing.state?.control ?? null,
-            gmNotes: existing.state?.gmNotes ?? "",
-            playerNotes: existing.state?.playerNotes ?? "",
-            history: Array.isArray(existing.state?.history) ? existing.state.history : []
+            revealed: existing.state?.revealed !== undefined ? Boolean(existing.state.revealed) : true,
+            contested: Boolean(existing.state?.contested),
+            playerNotes: existing.state?.playerNotes || "",
+            gmNotes: existing.state?.gmNotes || ""
           }
         };
       } else {
-        nextHexes[key] = createBlankHex(c, r);
+        nextHexes[key] = createBlankHex(c, r, defaultTerrain, true);
       }
     }
   }
 
   return {
     ...mapDoc,
-    updatedAt: new Date().toISOString(),
+    title: mapDoc?.title || `Untitled ${targetW}x${targetH} Sector`,
+    presetPackId,
     grid: {
-      width: newWidth,
-      height: newHeight,
-      orientation: GRID_ORIENTATION
+      width: targetW,
+      height: targetH,
+      orientation
     },
+    regions: Array.isArray(mapDoc?.regions) ? mapDoc.regions.map((reg) => ({ ...reg })) : [],
+    discordConfig: mapDoc?.discordConfig ? { ...mapDoc.discordConfig } : { guildId: "", serverRoles: [], roleRegionMap: {} },
     hexes: nextHexes
   };
 }
 
-function generateMapId() {
-  const rand = Math.random().toString(36).slice(2, 8);
-  return `map_${Date.now().toString(36)}_${rand}`;
+export const resizeMapGrid = resizeMapDocument;
+
+/**
+ * Odd-Q vertical pointy-top/flat-top screen coordinate helper.
+ * For flat-top hexagons in Odd-Q vertical layout:
+ * hexRadius = R; horizontal spacing = 1.5 * R; vertical spacing = sqrt(3) * R.
+ * Odd columns (c % 2 === 1) shift down by 0.5 * vertical spacing.
+ */
+export function getHexCenter(c, r, hexRadius = 24, padX = 36, padY = 36) {
+  const horizStep = 1.5 * hexRadius;
+  const vertStep = Math.sqrt(3) * hexRadius;
+  const x = padX + hexRadius + c * horizStep;
+  const y = padY + vertStep * 0.5 + r * vertStep + (c % 2 === 1 ? vertStep * 0.5 : 0);
+  return { x, y };
+}
+
+export function getFlatHexPoints(cx, cy, hexRadius = 24) {
+  const pts = [];
+  for (let i = 0; i < 6; i += 1) {
+    const angleRad = (Math.PI / 180) * (60 * i);
+    const px = cx + hexRadius * Math.cos(angleRad);
+    const py = cy + hexRadius * Math.sin(angleRad);
+    pts.push(`${px.toFixed(2)},${py.toFixed(2)}`);
+  }
+  return pts.join(" ");
 }

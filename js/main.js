@@ -1,6 +1,7 @@
 /**
  * Entry point wiring EditorStore, HexSvgRenderer, click-and-drag panning over tiles,
- * continuous drag painting (terrain, regions, features), resizing, and JSON/PNG export.
+ * continuous drag painting (terrain, regions, features), resizing, JSON/PNG export,
+ * and Supabase Discord auth / campaign hosting / role mapping / challenges.
  */
 
 import { EditorStore } from "./state.js";
@@ -35,7 +36,6 @@ import {
 
 const store = new EditorStore();
 
-// DOM References
 const mapTitleInput = document.getElementById("map-title-input");
 const btnRevealAll = document.getElementById("btn-reveal-all");
 const btnHideAll = document.getElementById("btn-hide-all");
@@ -74,7 +74,6 @@ const btnZoomIn = document.getElementById("btn-zoom-in");
 const btnZoomReset = document.getElementById("btn-zoom-reset");
 const zoomLevelLabel = document.getElementById("zoom-level-label");
 
-// Inspector DOM References
 const inspectorEmptyEl = document.getElementById("inspector-empty");
 const inspectorContentEl = document.getElementById("inspector-content");
 const inspKeyEl = document.getElementById("insp-key");
@@ -88,7 +87,6 @@ const inspFeatureList = document.getElementById("insp-feature-list");
 const inspPlayerNotes = document.getElementById("insp-player-notes");
 const inspGmNotes = document.getElementById("insp-gm-notes");
 
-// PNG Export Modal DOM References
 const pngExportModalEl = document.getElementById("png-export-modal");
 const pngExportOverlayListEl = document.getElementById("png-export-overlay-list");
 const btnClosePngModal = document.getElementById("btn-close-png-modal");
@@ -98,7 +96,6 @@ const btnPngPresetClean = document.getElementById("btn-png-preset-clean");
 const btnPngPresetMatchView = document.getElementById("btn-png-preset-match-view");
 const btnPngPresetAll = document.getElementById("btn-png-preset-all");
 
-// v3.0 Auth & Campaign Hosting DOM References
 const authBarEl = document.getElementById("auth-bar");
 const btnOpenHostModal = document.getElementById("btn-open-host-modal");
 const btnSaveCloud = document.getElementById("btn-save-cloud");
@@ -170,9 +167,6 @@ function setStatus(message, type = "info") {
   }
 }
 
-// ============================================================================
-// Zoom & Pan Controller (supports click-and-drag directly over tiles in Select mode)
-// ============================================================================
 const MIN_ZOOM = 0.35;
 const MAX_ZOOM = 4.0;
 const ZOOM_STEP = 1.2;
@@ -206,10 +200,8 @@ function zoomAtPoint(nextScale, clientX, clientY) {
   const rect = svgViewportEl.getBoundingClientRect();
   const px = clientX - rect.left;
   const py = clientY - rect.top;
-
   const mapX = (px - view.tx) / view.scale;
   const mapY = (py - view.ty) / view.scale;
-
   view.scale = clamped;
   view.tx = px - mapX * view.scale;
   view.ty = py - mapY * view.scale;
@@ -228,11 +220,7 @@ function resetViewport(fitToScreen = true) {
 
   if (fitToScreen && vpRect.width > 0 && vpRect.height > 0) {
     const pad = 28;
-    const fitScale = Math.min(
-      1.15,
-      (vpRect.width - pad) / svgW,
-      (vpRect.height - pad) / svgH
-    );
+    const fitScale = Math.min(1.15, (vpRect.width - pad) / svgW, (vpRect.height - pad) / svgH);
     view.scale = clampZoom(fitScale);
   } else {
     view.scale = 1;
@@ -244,9 +232,6 @@ function resetViewport(fitToScreen = true) {
   applyViewportTransform();
 }
 
-// ============================================================================
-// Continuous Drag Painting State (Terrain, Region, Feature)
-// ============================================================================
 const dragStroke = {
   active: false,
   mode: null,
@@ -271,9 +256,7 @@ window.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("keyup", (e) => {
-  if (e.code === "Space") {
-    spacePressed = false;
-  }
+  if (e.code === "Space") spacePressed = false;
 });
 
 function applyStrokeActionToHex(hexKey, mode) {
@@ -310,12 +293,9 @@ function endPointerInteractions() {
     dragStroke.mode = null;
     dragStroke.visitedKeys.clear();
   }
-
-  // If user clicked a hex in Select mode without dragging past the pan threshold, select it now
   if (view.panCandidate && !view.isPanning && view.pendingSelectHexKey) {
     store.selectHex(view.pendingSelectHexKey);
   }
-
   view.panCandidate = false;
   view.isPanning = false;
   view.pendingSelectHexKey = null;
@@ -325,7 +305,6 @@ function endPointerInteractions() {
 window.addEventListener("pointerup", endPointerInteractions);
 window.addEventListener("pointercancel", endPointerInteractions);
 
-// Pan & Zoom Viewport Listeners
 svgViewportEl.addEventListener(
   "wheel",
   (e) => {
@@ -339,10 +318,8 @@ svgViewportEl.addEventListener(
 svgViewportEl.addEventListener("pointerdown", (e) => {
   const clickedHexEl = e.target.closest?.(".hex-cell");
   const clickedHexKey = clickedHexEl?.dataset?.hexKey || null;
-  const isPaintMode =
-    store.mode === "paint" || store.mode === "feature" || store.mode === "region";
+  const isPaintMode = store.mode === "paint" || store.mode === "feature" || store.mode === "region";
 
-  // Middle click, Space+left-click, background drag, OR left-click-and-drag on tiles in Select mode
   const shouldStartPanCandidate =
     e.button === 1 ||
     (e.button === 0 && spacePressed) ||
@@ -357,24 +334,19 @@ svgViewportEl.addEventListener("pointerdown", (e) => {
     view.panStartY = e.clientY;
     view.panOriginTx = view.tx;
     view.panOriginTy = view.ty;
-    if (view.isPanning) {
-      svgViewportEl.classList.add("is-panning");
-    }
+    if (view.isPanning) svgViewportEl.classList.add("is-panning");
   }
 });
 
 window.addEventListener("pointermove", (e) => {
   if (!view.panCandidate) return;
-
   const dx = e.clientX - view.panStartX;
   const dy = e.clientY - view.panStartY;
-
   if (!view.isPanning && Math.hypot(dx, dy) >= DRAG_PAN_THRESHOLD_PX) {
     view.isPanning = true;
     view.pendingSelectHexKey = null;
     svgViewportEl.classList.add("is-panning");
   }
-
   if (view.isPanning) {
     view.tx = view.panOriginTx + dx;
     view.ty = view.panOriginTy + dy;
@@ -386,11 +358,9 @@ btnZoomIn.addEventListener("click", () => zoomAtCenter(ZOOM_STEP));
 btnZoomOut.addEventListener("click", () => zoomAtCenter(1 / ZOOM_STEP));
 btnZoomReset.addEventListener("click", () => resetViewport(true));
 
-// Initialize SVG Renderer with Drag-Paint handlers
 const renderer = new HexSvgRenderer(svgEl, {
   onHexPointerDown: (hexKey, e) => {
     if (e.button !== 0 || spacePressed) return;
-
     if ((store.mode === "paint" || store.mode === "feature" || store.mode === "region") && store.canEditMap()) {
       e.preventDefault();
       dragStroke.active = true;
@@ -405,22 +375,16 @@ const renderer = new HexSvgRenderer(svgEl, {
   }
 });
 
-// ============================================================================
-// Territories & Regions Controls
-// ============================================================================
 function renderRegionControls() {
   const regions = store.getRegions();
   regionPaletteEl.innerHTML = "";
 
-  // "Clear / Unassigned" paint option
   const clearRow = document.createElement("div");
   clearRow.className = "region-row";
   const clearBtn = document.createElement("button");
   clearBtn.type = "button";
   clearBtn.className = "region-select-btn";
-  if (store.activeRegionId === "") {
-    clearBtn.classList.add("selected");
-  }
+  if (store.activeRegionId === "") clearBtn.classList.add("selected");
   const clearSwatch = document.createElement("span");
   clearSwatch.className = "swatch";
   clearSwatch.style.backgroundColor = "transparent";
@@ -430,9 +394,7 @@ function renderRegionControls() {
   clearBtn.append(clearSwatch, clearName);
   clearBtn.addEventListener("click", () => {
     store.setActiveRegion("");
-    if (store.mode !== "region") {
-      store.setMode("region");
-    }
+    if (store.mode !== "region") store.setMode("region");
   });
   clearRow.appendChild(clearBtn);
   regionPaletteEl.appendChild(clearRow);
@@ -444,9 +406,7 @@ function renderRegionControls() {
     const selectBtn = document.createElement("button");
     selectBtn.type = "button";
     selectBtn.className = "region-select-btn";
-    if (store.activeRegionId === region.id) {
-      selectBtn.classList.add("selected");
-    }
+    if (store.activeRegionId === region.id) selectBtn.classList.add("selected");
 
     const swatch = document.createElement("span");
     swatch.className = "swatch";
@@ -459,12 +419,8 @@ function renderRegionControls() {
     selectBtn.append(swatch, nameSpan);
     selectBtn.addEventListener("click", () => {
       store.setActiveRegion(region.id);
-      if (store.mode !== "region") {
-        store.setMode("region");
-      }
-      if (!store.overlays.territories) {
-        store.setOverlayEnabled("territories", true);
-      }
+      if (store.mode !== "region") store.setMode("region");
+      if (!store.overlays.territories) store.setOverlayEnabled("territories", true);
     });
 
     const colorInput = document.createElement("input");
@@ -490,7 +446,6 @@ function renderRegionControls() {
     regionPaletteEl.appendChild(row);
   }
 
-  // Keep Inspector Territory / Region dropdown synced with current regions
   const currentInspectorVal = inspControlSelect.value;
   inspControlSelect.innerHTML = "";
   const noneOpt = document.createElement("option");
@@ -511,9 +466,7 @@ btnCreateRegion.addEventListener("click", () => {
   try {
     const created = store.createRegion(newRegionNameInput.value, newRegionColorInput.value);
     newRegionNameInput.value = "";
-    if (!store.overlays.territories) {
-      store.setOverlayEnabled("territories", true);
-    }
+    if (!store.overlays.territories) store.setOverlayEnabled("territories", true);
     store.setMode("region");
     setStatus(`Created region "${created.name}". Click or drag hexes to paint it.`, "success");
   } catch (err) {
@@ -528,9 +481,6 @@ newRegionNameInput.addEventListener("keydown", (e) => {
   }
 });
 
-// ============================================================================
-// Overlay Toggle Controls & PNG Export Modal
-// ============================================================================
 function renderOverlayControls() {
   overlayControlsListEl.innerHTML = "";
   for (const def of OVERLAY_REGISTRY) {
@@ -608,9 +558,7 @@ function closePngExportModal() {
 btnClosePngModal.addEventListener("click", closePngExportModal);
 btnCancelPngModal.addEventListener("click", closePngExportModal);
 pngExportModalEl.addEventListener("click", (e) => {
-  if (e.target === pngExportModalEl) {
-    closePngExportModal();
-  }
+  if (e.target === pngExportModalEl) closePngExportModal();
 });
 
 btnPngPresetClean.addEventListener("click", () => {
@@ -625,9 +573,7 @@ btnPngPresetMatchView.addEventListener("click", () => {
 
 btnPngPresetAll.addEventListener("click", () => {
   const all = {};
-  for (const def of OVERLAY_REGISTRY) {
-    all[def.id] = true;
-  }
+  for (const def of OVERLAY_REGISTRY) all[def.id] = true;
   pngDraftOverlays = all;
   renderPngModalOptions();
 });
@@ -638,9 +584,7 @@ btnConfirmPngExport.addEventListener("click", async () => {
   try {
     setStatus("Rendering PNG...", "info");
     await exportMapToPngFile({
-      svgElement: svgEl,
       store,
-      renderer,
       exportOverlays: chosenOverlays,
       scale: 2
     });
@@ -650,9 +594,6 @@ btnConfirmPngExport.addEventListener("click", async () => {
   }
 });
 
-// ============================================================================
-// Populate Static Preset UI (Terrain Palette, Feature Palette)
-// ============================================================================
 function initPresetLists() {
   terrainPaletteEl.innerHTML = "";
   inspTerrainSelect.innerHTML = "";
@@ -679,18 +620,12 @@ function initPresetLists() {
     const moveLabel = terrain.movementCost === null ? "Impassable" : `Move: ${terrain.movementCost}`;
     tags.textContent = `${terrain.id} • ${moveLabel}`;
 
-    meta.appendChild(name);
-    meta.appendChild(tags);
-    btn.appendChild(swatch);
-    btn.appendChild(meta);
-
+    meta.append(name, tags);
+    btn.append(swatch, meta);
     btn.addEventListener("click", () => {
       store.setActiveTerrain(terrain.id);
-      if (store.mode !== "paint") {
-        store.setMode("paint");
-      }
+      if (store.mode !== "paint") store.setMode("paint");
     });
-
     terrainPaletteEl.appendChild(btn);
 
     const opt = document.createElement("option");
@@ -721,27 +656,18 @@ function initPresetLists() {
     tags.className = "palette-tags";
     tags.textContent = `${feature.id} • ${feature.category}`;
 
-    meta.appendChild(name);
-    meta.appendChild(tags);
-    btn.appendChild(iconBox);
-    btn.appendChild(meta);
-
+    meta.append(name, tags);
+    btn.append(iconBox, meta);
     btn.addEventListener("click", () => {
       store.setActiveFeature(feature.id);
-      if (store.mode !== "feature") {
-        store.setMode("feature");
-      }
+      if (store.mode !== "feature") store.setMode("feature");
     });
-
     featurePaletteEl.appendChild(btn);
   }
 }
 
-
-// ============================================================================
-// v3.2 Discord Auth, Campaign Hosting, Invite Links & Realtime Sync
-// ============================================================================
 let unsubscribeRealtime = null;
+let unsubscribeChallenges = null;
 let pendingInviteCode = new URLSearchParams(window.location.search).get("join")?.trim() || "";
 
 function buildInviteUrl(inviteCode) {
@@ -753,7 +679,6 @@ function buildInviteUrl(inviteCode) {
 }
 
 function renderAuthAndCampaignHub() {
-  // 1. Topbar Auth Bar
   authBarEl.innerHTML = "";
   if (!store.user) {
     const loginBtn = document.createElement("button");
@@ -789,10 +714,8 @@ function renderAuthAndCampaignHub() {
     logoutBtn.textContent = "Sign Out";
     logoutBtn.addEventListener("click", async () => {
       try {
-        if (unsubscribeRealtime) {
-          unsubscribeRealtime();
-          unsubscribeRealtime = null;
-        }
+        if (unsubscribeRealtime) { unsubscribeRealtime(); unsubscribeRealtime = null; }
+        if (unsubscribeChallenges) { unsubscribeChallenges(); unsubscribeChallenges = null; }
         await signOutUser();
         store.setAuthSession(null, null);
         setStatus("Signed out.", "info");
@@ -804,14 +727,12 @@ function renderAuthAndCampaignHub() {
     authBarEl.append(chip, logoutBtn);
   }
 
-  // 2. Save button visibility & dirty badge
   const isOrganizer = store.activeCampaign && store.canEditMap();
   btnSaveCloud.classList.toggle("hidden", !isOrganizer);
   if (isOrganizer) {
     btnSaveCloud.textContent = store.hasUnsavedCloudChanges ? "Save Campaign *" : "Saved ✓";
   }
 
-  // 3. Left Sidebar Campaign Hub
   if (!store.user) {
     campLoggedOutEl.classList.remove("hidden");
     campLoggedInEl.classList.add("hidden");
@@ -887,15 +808,8 @@ function renderAuthAndCampaignHub() {
 }
 
 async function activateHostedCampaign(campaignId) {
-  if (unsubscribeRealtime) {
-    unsubscribeRealtime();
-    unsubscribeRealtime = null;
-  }
-
-  if (unsubscribeChallenges) {
-    unsubscribeChallenges();
-    unsubscribeChallenges = null;
-  }
+  if (unsubscribeRealtime) { unsubscribeRealtime(); unsubscribeRealtime = null; }
+  if (unsubscribeChallenges) { unsubscribeChallenges(); unsubscribeChallenges = null; }
 
   if (!campaignId) {
     store.setChallenges([]);
@@ -917,7 +831,7 @@ async function activateHostedCampaign(campaignId) {
     try {
       const remoteDoc = normalizeMapDocument(updatedRow.map_data);
       store.setActiveCampaign(updatedRow, store.campaignMembers, remoteDoc);
-      setStatus(`Synced live map update from Organizer.`, "info");
+      setStatus("Synced live map update from Organizer.", "info");
     } catch (e) {
       console.warn("Failed to apply realtime map update:", e);
     }
@@ -1030,7 +944,6 @@ btnSaveCloud.addEventListener("click", async () => {
   }
 });
 
-// Invite Link (?join=CODE) flow
 async function checkPendingInviteLink() {
   if (!pendingInviteCode) return;
   try {
@@ -1115,9 +1028,6 @@ async function initAuthAndCampaigns() {
   });
 }
 
-
-let unsubscribeChallenges = null;
-
 function getRegionName(regionId) {
   if (!regionId) return "Unclaimed";
   const found = store.getRegions().find((r) => r.id === regionId);
@@ -1129,12 +1039,8 @@ function renderRoleMappingConfig() {
   gmRoleConfigBoxEl.classList.toggle("hidden", !isOrganizer);
   if (!isOrganizer) return;
 
-  if (document.activeElement !== gmGuildIdInput) {
-    gmGuildIdInput.value = store.discordGuildId || "";
-  }
-  if (document.activeElement !== gmServerRolesInput) {
-    gmServerRolesInput.value = (store.serverRoles || []).join(", ");
-  }
+  if (document.activeElement !== gmGuildIdInput) gmGuildIdInput.value = store.discordGuildId || "";
+  if (document.activeElement !== gmServerRolesInput) gmServerRolesInput.value = (store.serverRoles || []).join(", ");
 
   const regions = store.getRegions();
   gmRoleRegionMappingsEl.innerHTML = "";
@@ -1214,25 +1120,15 @@ async function runBotGuildSync(explicitGuildId = "") {
       renderGuildDropdown(syncedDiscordGuilds);
     }
     const nextGuildId = res.guildId || guildIdToUse;
-    const nextRoles = Array.isArray(res.serverRoles) && res.serverRoles.length > 0
-      ? res.serverRoles
-      : store.serverRoles;
+    const nextRoles = Array.isArray(res.serverRoles) && res.serverRoles.length > 0 ? res.serverRoles : store.serverRoles;
     const nextMap = { ...(store.roleRegionMap || {}) };
     for (const rName of nextRoles) {
       if (!(rName in nextMap)) {
         const slug = rName.toLowerCase().replace(/[^a-z0-9]+/g, "_");
-        if (store.getRegions().some((reg) => reg.id === slug)) {
-          nextMap[rName] = slug;
-        } else {
-          nextMap[rName] = "";
-        }
+        nextMap[rName] = store.getRegions().some((reg) => reg.id === slug) ? slug : "";
       }
     }
-    store.setDiscordGuildConfig({
-      guildId: nextGuildId,
-      serverRoles: nextRoles,
-      roleRegionMap: nextMap
-    });
+    store.setDiscordGuildConfig({ guildId: nextGuildId, serverRoles: nextRoles, roleRegionMap: nextMap });
     if (Array.isArray(res.roles) && res.roles.length > 0 && store.user) {
       store.setMemberRoles(store.user.id, res.roles);
     }
@@ -1248,15 +1144,10 @@ async function runBotGuildSync(explicitGuildId = "") {
 btnSyncBotGuilds.addEventListener("click", () => runBotGuildSync());
 
 btnSaveRoleConfig.addEventListener("click", () => {
-  const parsedRoles = (gmServerRolesInput.value || "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const parsedRoles = (gmServerRolesInput.value || "").split(",").map((s) => s.trim()).filter(Boolean);
   const nextMap = {};
   for (const r of parsedRoles) {
-    if (store.roleRegionMap?.[r]) {
-      nextMap[r] = store.roleRegionMap[r];
-    }
+    if (store.roleRegionMap?.[r]) nextMap[r] = store.roleRegionMap[r];
   }
   store.setDiscordGuildConfig({
     guildId: gmGuildIdInput.value.trim(),
@@ -1360,13 +1251,8 @@ function renderChallengesPanel() {
           if (store.map.hexes[chal.target_hex] && chal.attacker_region_id) {
             store.setHexControl(chal.target_hex, chal.attacker_region_id);
           }
-          await updateCampaignChallenge(chal.id, {
-            status: "RESOLVED",
-            winner_side: "attacker"
-          });
-          if (store.activeCampaign) {
-            await saveHostedCampaign(store.activeCampaign.id, { mapData: store.map });
-          }
+          await updateCampaignChallenge(chal.id, { status: "RESOLVED", winner_side: "attacker" });
+          if (store.activeCampaign) await saveHostedCampaign(store.activeCampaign.id, { mapData: store.map });
           await refreshCampaignChallenges(store.activeCampaign.id);
           setStatus(`Resolved: Attacker claimed ${chal.target_hex}.`, "success");
         } catch (err) {
@@ -1383,13 +1269,8 @@ function renderChallengesPanel() {
           if (store.map.hexes[chal.origin_hex] && chal.target_region_id) {
             store.setHexControl(chal.origin_hex, chal.target_region_id);
           }
-          await updateCampaignChallenge(chal.id, {
-            status: "RESOLVED",
-            winner_side: "defender"
-          });
-          if (store.activeCampaign) {
-            await saveHostedCampaign(store.activeCampaign.id, { mapData: store.map });
-          }
+          await updateCampaignChallenge(chal.id, { status: "RESOLVED", winner_side: "defender" });
+          if (store.activeCampaign) await saveHostedCampaign(store.activeCampaign.id, { mapData: store.map });
           await refreshCampaignChallenges(store.activeCampaign.id);
           setStatus(`Resolved: Defender held ${chal.target_hex} / took ${chal.origin_hex}.`, "success");
         } catch (err) {
@@ -1489,7 +1370,6 @@ btnSubmitChallenge.addEventListener("click", async () => {
   }
 });
 
-// Render Inspector Panel
 function renderInspector() {
   const key = store.selectedHexKey;
   const hex = key ? store.map.hexes[key] : null;
@@ -1560,36 +1440,22 @@ function renderInspector() {
     }
   }
 
-  if (document.activeElement !== inspPlayerNotes) {
-    inspPlayerNotes.value = hex.state.playerNotes || "";
-  }
-  if (document.activeElement !== inspGmNotes) {
-    inspGmNotes.value = hex.state.gmNotes || "";
-  }
+  if (document.activeElement !== inspPlayerNotes) inspPlayerNotes.value = hex.state.playerNotes || "";
+  if (document.activeElement !== inspGmNotes) inspGmNotes.value = hex.state.gmNotes || "";
 }
 
-// Main UI Sync
 function syncUI() {
   const { width, height, orientation } = store.map.grid;
   const totalHexes = width * height;
   const prevGridSig = renderer.initializedGridKey;
 
-  if (document.activeElement !== mapTitleInput) {
-    mapTitleInput.value = store.map.title;
-  }
-
-  if (document.activeElement !== resizeWidthInput) {
-    resizeWidthInput.value = String(width);
-  }
-  if (document.activeElement !== resizeHeightInput) {
-    resizeHeightInput.value = String(height);
-  }
+  if (document.activeElement !== mapTitleInput) mapTitleInput.value = store.map.title;
+  if (document.activeElement !== resizeWidthInput) resizeWidthInput.value = String(width);
+  if (document.activeElement !== resizeHeightInput) resizeHeightInput.value = String(height);
 
   gridMetaEl.textContent = `Grid: ${width}×${height} (${totalHexes} hexes • ${orientation.toUpperCase()} Vertical)`;
 
-  const isPainting =
-    store.mode === "paint" || store.mode === "feature" || store.mode === "region";
-
+  const isPainting = store.mode === "paint" || store.mode === "feature" || store.mode === "region";
   modeSelectBtn.classList.toggle("active", store.mode === "select");
   modePaintBtn.classList.toggle("active", store.mode === "paint");
   modeRegionBtn.classList.toggle("active", store.mode === "region");
@@ -1627,11 +1493,7 @@ function syncUI() {
   renderInspector();
 }
 
-// Event Listeners
-mapTitleInput.addEventListener("input", (e) => {
-  store.setMapTitle(e.target.value);
-});
-
+mapTitleInput.addEventListener("input", (e) => store.setMapTitle(e.target.value));
 modeSelectBtn.addEventListener("click", () => store.setMode("select"));
 modePaintBtn.addEventListener("click", () => store.setMode("paint"));
 modeRegionBtn.addEventListener("click", () => store.setMode("region"));
@@ -1696,9 +1558,7 @@ btnExportJson.addEventListener("click", () => {
   setStatus("Exported map JSON.", "success");
 });
 
-btnExportPng.addEventListener("click", () => {
-  openPngExportModal();
-});
+btnExportPng.addEventListener("click", () => openPngExportModal());
 
 inputImportJson.addEventListener("change", async (e) => {
   const file = e.target.files?.[0];
@@ -1748,7 +1608,6 @@ inspGmNotes.addEventListener("input", (e) => {
   store.updateHexNotes(store.selectedHexKey, { gmNotes: e.target.value });
 });
 
-// Boot with visible error reporting so blank-canvas failures never stay silent
 window.addEventListener("error", (ev) => {
   setStatus(`Script error: ${ev.message || "Unknown error"}`, "error");
 });

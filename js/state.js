@@ -1,29 +1,10 @@
 /**
  * Reactive state store for Mapageddon GxG v3.2.
- * Holds the current MapDocument, active preset pack, editor mode,
- * selected hex, Discord auth session, hosted campaign state, role mappings, and challenges.
  */
 
-import * as presetsModule from "./presets.js";
-import { getFeaturePreset } from "./presets.js";
-import { createBlankMap, resizeMapGrid, validateHexKey } from "./map.js";
+import { CORE_PRESET_PACK, getFeaturePreset } from "./presets.js";
+import { createBlankMap, resizeMapDocument, validateHexKey } from "./map.js";
 import { getDefaultViewOverlays, OVERLAY_REGISTRY } from "./overlays.js";
-
-function resolvePresetPack(mod) {
-  if (mod.DEFAULT_PRESET_PACK) return mod.DEFAULT_PRESET_PACK;
-  if (mod.default && typeof mod.default === "object") return mod.default;
-  if (Array.isArray(mod.PRESET_PACKS) && mod.PRESET_PACKS.length > 0) return mod.PRESET_PACKS[0];
-  for (const val of Object.values(mod)) {
-    if (val && typeof val === "object" && Array.isArray(val.terrains) && Array.isArray(val.features)) {
-      return val;
-    }
-  }
-  return {
-    id: "default",
-    terrains: [{ id: "plains", name: "Plains", color: "#5c7c4a", movementCost: 1 }],
-    features: [{ id: "city", name: "City", icon: "🏛️", category: "Settlement" }]
-  };
-}
 
 const DEFAULT_REGIONS = [
   { id: "gatebreakers", name: "Gatebreakers", color: "#3b82f6" },
@@ -33,7 +14,7 @@ const DEFAULT_REGIONS = [
 
 export class EditorStore {
   constructor() {
-    this.presetPack = resolvePresetPack(presetsModule);
+    this.presetPack = CORE_PRESET_PACK;
     this.map = createBlankMap({
       width: 17,
       height: 17,
@@ -48,7 +29,7 @@ export class EditorStore {
     this.mode = "select"; // "select" | "paint" | "region" | "feature"
     this.activeTerrainId = this.presetPack.terrains[0]?.id || "plains";
     this.activeRegionId = this.map.regions[0]?.id || "";
-    this.activeFeaturePresetId = this.presetPack.features[0]?.id || "city";
+    this.activeFeaturePresetId = this.presetPack.features[0]?.id || "hive";
     this.selectedHexKey = "00,00";
     this.overlays = getDefaultViewOverlays();
 
@@ -86,9 +67,6 @@ export class EditorStore {
     }
   }
 
-  // --------------------------------------------------------------------------
-  // Auth, Campaign Hosting & Role Permissions
-  // --------------------------------------------------------------------------
   setAuthSession(user, profile = null) {
     this.user = user || null;
     this.userProfile = profile || null;
@@ -145,15 +123,9 @@ export class EditorStore {
   }
 
   setDiscordGuildConfig({ guildId, serverRoles, roleRegionMap } = {}) {
-    if (typeof guildId === "string") {
-      this.discordGuildId = guildId;
-    }
-    if (Array.isArray(serverRoles)) {
-      this.serverRoles = [...serverRoles];
-    }
-    if (roleRegionMap && typeof roleRegionMap === "object") {
-      this.roleRegionMap = { ...roleRegionMap };
-    }
+    if (typeof guildId === "string") this.discordGuildId = guildId;
+    if (Array.isArray(serverRoles)) this.serverRoles = [...serverRoles];
+    if (roleRegionMap && typeof roleRegionMap === "object") this.roleRegionMap = { ...roleRegionMap };
     if (this.map) {
       this.map.discordConfig = {
         guildId: this.discordGuildId,
@@ -214,9 +186,6 @@ export class EditorStore {
     return eligible.includes(challenge.target_region_id);
   }
 
-  // --------------------------------------------------------------------------
-  // Mode, Palettes & Overlays
-  // --------------------------------------------------------------------------
   setMode(mode) {
     this.mode = mode;
     this.emit();
@@ -256,9 +225,6 @@ export class EditorStore {
     this.emit();
   }
 
-  // --------------------------------------------------------------------------
-  // Regions & Territories
-  // --------------------------------------------------------------------------
   getRegions() {
     if (!Array.isArray(this.map.regions)) {
       this.map.regions = [];
@@ -268,14 +234,8 @@ export class EditorStore {
 
   createRegion(name, color = "#4f9cf9") {
     const cleanName = String(name || "").trim();
-    if (!cleanName) {
-      throw new Error("Enter a region or faction name.");
-    }
-    const baseSlug = cleanName
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "_")
-      .replace(/^_|_$/g, "") || "region";
-
+    if (!cleanName) throw new Error("Enter a region or faction name.");
+    const baseSlug = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "region";
     const regions = this.getRegions();
     let id = baseSlug;
     let counter = 2;
@@ -283,12 +243,7 @@ export class EditorStore {
       id = `${baseSlug}_${counter}`;
       counter += 1;
     }
-
-    const created = {
-      id,
-      name: cleanName,
-      color: String(color || "#4f9cf9")
-    };
+    const created = { id, name: cleanName, color: String(color || "#4f9cf9") };
     regions.push(created);
     this.activeRegionId = created.id;
     this.markCloudDirty();
@@ -300,12 +255,8 @@ export class EditorStore {
     const regions = this.getRegions();
     const target = regions.find((r) => r.id === regionId);
     if (!target) return;
-    if (typeof patch.name === "string" && patch.name.trim()) {
-      target.name = patch.name.trim();
-    }
-    if (typeof patch.color === "string" && patch.color.trim()) {
-      target.color = patch.color.trim();
-    }
+    if (typeof patch.name === "string" && patch.name.trim()) target.name = patch.name.trim();
+    if (typeof patch.color === "string" && patch.color.trim()) target.color = patch.color.trim();
     this.markCloudDirty();
     this.emit();
   }
@@ -314,20 +265,13 @@ export class EditorStore {
     const regions = this.getRegions();
     this.map.regions = regions.filter((r) => r.id !== regionId);
     for (const hex of Object.values(this.map.hexes)) {
-      if (hex.state?.control === regionId) {
-        hex.state.control = null;
-      }
+      if (hex.state?.control === regionId) hex.state.control = null;
     }
-    if (this.activeRegionId === regionId) {
-      this.activeRegionId = this.map.regions[0]?.id || "";
-    }
+    if (this.activeRegionId === regionId) this.activeRegionId = this.map.regions[0]?.id || "";
     this.markCloudDirty();
     this.emit();
   }
 
-  // --------------------------------------------------------------------------
-  // Hex Mutations
-  // --------------------------------------------------------------------------
   setHexTerrain(hexKey, terrainId) {
     const hex = this.map.hexes[hexKey];
     if (!hex) return;
@@ -374,11 +318,7 @@ export class EditorStore {
     if (!hex) return;
     const preset = getFeaturePreset(presetId, this.presetPack);
     const id = `feat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    hex.features.push({
-      id,
-      presetId,
-      name: preset ? preset.name : presetId
-    });
+    hex.features.push({ id, presetId, name: preset ? preset.name : presetId });
     this.markCloudDirty();
     this.emit();
   }
@@ -404,21 +344,14 @@ export class EditorStore {
   updateHexNotes(hexKey, { playerNotes, gmNotes } = {}) {
     const hex = this.map.hexes[hexKey];
     if (!hex) return;
-    if (typeof playerNotes === "string") {
-      hex.state.playerNotes = playerNotes;
-    }
-    if (typeof gmNotes === "string") {
-      hex.state.gmNotes = gmNotes;
-    }
+    if (typeof playerNotes === "string") hex.state.playerNotes = playerNotes;
+    if (typeof gmNotes === "string") hex.state.gmNotes = gmNotes;
     this.markCloudDirty();
     this.emit();
   }
 
-  // --------------------------------------------------------------------------
-  // Map Lifecycle (Resize, Reset, Replace)
-  // --------------------------------------------------------------------------
   resizeGrid(width, height) {
-    const nextMap = resizeMapGrid(this.map, width, height);
+    const nextMap = resizeMapDocument(this.map, width, height);
     this.map = nextMap;
     if (!this.map.hexes[this.selectedHexKey]) {
       this.selectedHexKey = validateHexKey(this.selectedHexKey, width, height)

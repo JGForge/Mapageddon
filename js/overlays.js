@@ -1,75 +1,50 @@
 /**
- * Extensible overlay registry for Mapageddon GxG v2.4.
+ * Overlay definitions and default view / PNG export state helpers for Mapageddon GxG v3.2.
  */
 
 export const OVERLAY_REGISTRY = [
   {
-    id: "coordinates",
-    label: "Coordinates",
-    description: "Display CC,RR grid coordinates on top of each hex.",
-    defaultView: true,
-    defaultExport: false
-  },
-  {
-    id: "featureLabels",
-    label: "Feature / Landmark Labels",
-    description: "Display names/labels for placed hex features on top.",
-    defaultView: false,
-    defaultExport: false
-  },
-  {
     id: "territories",
-    label: "Territory / Region Highlights",
-    description: "Highlight custom region colors & borders on hexes.",
+    label: "Territories & Regions",
+    description: "Color tint and labels for controlled regions/alliances.",
     defaultView: true,
     defaultExport: false
   },
   {
-    id: "regionLabels",
-    label: "Region Name Labels",
-    description: "Display centered region titles over highlighted territories.",
+    id: "coords",
+    label: "Hex Coordinates",
+    description: "Shows CC,RR coordinate labels on each hex.",
     defaultView: true,
     defaultExport: false
   },
   {
-    id: "contested",
-    label: "Contested Sector Rings",
-    description: "Show dashed markers on hexes flagged as contested.",
-    defaultView: false,
+    id: "features",
+    label: "Features & Landmarks",
+    description: "Displays feature icons and custom landmark names.",
+    defaultView: true,
+    defaultExport: false
+  },
+  {
+    id: "fog",
+    label: "Fog of War Dimming",
+    description: "Dims unrevealed hexes in the editor viewport.",
+    defaultView: true,
     defaultExport: false
   }
 ];
 
-export function registerOverlay(definition) {
-  if (!definition || !definition.id) {
-    throw new Error("Overlay definition must include a unique 'id'.");
-  }
-  const idx = OVERLAY_REGISTRY.findIndex((item) => item.id === definition.id);
-  const normalized = {
-    description: "",
-    defaultView: false,
-    defaultExport: false,
-    ...definition
-  };
-  if (idx >= 0) {
-    OVERLAY_REGISTRY[idx] = { ...OVERLAY_REGISTRY[idx], ...normalized };
-  } else {
-    OVERLAY_REGISTRY.push(normalized);
-  }
-}
-
 export function getDefaultViewOverlays() {
-  const result = {};
-  for (const def of OVERLAY_REGISTRY) {
-    result[def.id] = Boolean(def.defaultView);
+  const out = {};
+  for (const item of OVERLAY_REGISTRY) {
+    out[item.id] = Boolean(item.defaultView);
   }
-  return result;
+  return out;
 }
 
 export function getDefaultExportOverlays() {
-  const result = {};
-  for (const def of OVERLAY_REGISTRY) {
-    result[def.id] = Boolean(def.defaultExport);
+  const out = {};
+  for (const item of OVERLAY_REGISTRY) {
+    out[item.id] = Boolean(item.defaultExport);
   }
-  return result;
+  return out;
 }
