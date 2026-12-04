@@ -4,9 +4,26 @@
  * selected hex, Discord auth session, hosted campaign state, role mappings, and challenges.
  */
 
-import { DEFAULT_PRESET_PACK, getFeaturePreset } from "./presets.js";
+import * as presetsModule from "./presets.js";
+import { getFeaturePreset } from "./presets.js";
 import { createBlankMap, resizeMapGrid, validateHexKey } from "./map.js";
 import { getDefaultViewOverlays, OVERLAY_REGISTRY } from "./overlays.js";
+
+function resolvePresetPack(mod) {
+  if (mod.DEFAULT_PRESET_PACK) return mod.DEFAULT_PRESET_PACK;
+  if (mod.default && typeof mod.default === "object") return mod.default;
+  if (Array.isArray(mod.PRESET_PACKS) && mod.PRESET_PACKS.length > 0) return mod.PRESET_PACKS[0];
+  for (const val of Object.values(mod)) {
+    if (val && typeof val === "object" && Array.isArray(val.terrains) && Array.isArray(val.features)) {
+      return val;
+    }
+  }
+  return {
+    id: "default",
+    terrains: [{ id: "plains", name: "Plains", color: "#5c7c4a", movementCost: 1 }],
+    features: [{ id: "city", name: "City", icon: "🏛️", category: "Settlement" }]
+  };
+}
 
 const DEFAULT_REGIONS = [
   { id: "gatebreakers", name: "Gatebreakers", color: "#3b82f6" },
@@ -16,7 +33,7 @@ const DEFAULT_REGIONS = [
 
 export class EditorStore {
   constructor() {
-    this.presetPack = DEFAULT_PRESET_PACK;
+    this.presetPack = resolvePresetPack(presetsModule);
     this.map = createBlankMap({
       width: 17,
       height: 17,
