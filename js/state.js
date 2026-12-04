@@ -40,6 +40,7 @@ export class EditorStore {
     this.activeCampaign = null;
     this.campaignMembers = [];
     this.hasUnsavedCloudChanges = false;
+    this.viewMode = "gm"; // "gm" | "player" 
 
     // v3.1/v3.2.2 Discord Server Role Mapping, Notification Channel & Challenges state
     this.discordGuildId = "";
@@ -91,6 +92,7 @@ export class EditorStore {
       this.campaignMembers = [];
       this.challenges = [];
       this.hasUnsavedCloudChanges = false;
+    this.viewMode = "gm"; // "gm" | "player" 
     }
     this.emit();
   }
@@ -100,22 +102,68 @@ export class EditorStore {
     this.emit();
   }
 
-  getActiveRole() {
-    if (!this.activeCampaign || !this.user) return "organizer";
-    if (this.activeCampaign.owner_id === this.user.id) return "organizer";
+  isActualOrganizer() {
+    if (!this.activeCampaign || !this.user) return true;
+    if (this.activeCampaign.owner_id === this.user.id) return true;
     const member = (this.campaignMembers || []).find((m) => m.user_id === this.user.id);
-    return member?.role || "player";
+    return member?.role === "organizer";
+  }
+
+  getActiveRole() {
+    if (!this.isActualOrganizer()) return "player";
+    return this.viewMode === "player" ? "player" : "organizer";
+  }
+
+  setViewMode(mode) {
+    const next = mode === "player" ? "player" : "gm";
+    this.viewMode = next;
+    try {
+      localStorage.setItem("mapageddon.v3.2.5.viewMode", next);
+    } catch {
+      // ignore storage errors
+    }
+    this.emit();
   }
 
   canEditMap() {
+    if (this.viewMode === "player" && this.isActualOrganizer()) return false;
     if (!this.activeCampaign) return true;
     return this.getActiveRole() === "organizer";
+  }
+
+  getRegionDiscordRole(regionId) {
+    if (!regionId || !this.roleRegionMap || typeof this.roleRegionMap !== "object") return "";
+    for (const [roleName, mappedRegionId] of Object.entries(this.roleRegionMap)) {
+      if (mappedRegionId === regionId) return roleName;
+    }
+    return "";
+  }
+
+  setRegionDiscordRole(regionId, roleName) {
+    if (!regionId) return;
+    const cleanRole = String(roleName || "").trim();
+    const nextMap = { ...(this.roleRegionMap || {}) };
+
+    // Remove previous role mapped to this regionId
+    for (const [existingRole, mappedRegion] of Object.entries(nextMap)) {
+      if (mappedRegion === regionId) {
+        delete nextMap[existingRole];
+      }
+    }
+
+    // Assign new role -> regionId if chosen
+    if (cleanRole) {
+      nextMap[cleanRole] = regionId;
+    }
+
+    this.setDiscordGuildConfig({ roleRegionMap: nextMap });
   }
 
   setActiveCampaign(campaign, members = [], normalizedMapDoc = null) {
     this.activeCampaign = campaign || null;
     this.campaignMembers = Array.isArray(members) ? members : [];
     this.hasUnsavedCloudChanges = false;
+    this.viewMode = "gm"; // "gm" | "player" 
 
     if (normalizedMapDoc) {
       this.map = normalizedMapDoc;
@@ -379,7 +427,7 @@ export class EditorStore {
   getEligibleRegionIdsForUser() {
     const regions = this.getRegions().map((r) => r.id);
     if (!this.user) return [];
-    if (this.getActiveRole() === "organizer") {
+    if (this.isActualOrganizer() && this.viewMode !== "player") {
       return regions;
     }
     const member = (this.campaignMembers || []).find((m) => m.user_id === this.user.id);

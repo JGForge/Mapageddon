@@ -1,10 +1,6 @@
-# Mapageddon GxG v3.2.4 — Reliable Challenge Deletion & Server Nickname Sync
+# Mapageddon GxG v3.2.5 — Per-Region Discord Role Dropdowns, GM/Player View Toggle & Mobile UX
 
-## Fixes in v3.2.4
-1. **Challenge Delete Reliability (`supabase/challenge_delete_policy_v3_2_4.sql`, `js/supabaseClient.js`, `js/state.js`, `js/main.js`):**
-   - Run **`supabase/challenge_delete_policy_v3_2_4.sql`** (or the updated `supabase/rls_fix_v3_2_1.sql`) in Supabase SQL Editor so `DELETE` is granted and allowed by RLS on `public.challenges`.
-   - `deleteCampaignChallenge()` now requests `.select("id")` to confirm rows were actually deleted on the server and throws a clear error if 0 rows were affected or RLS denied the request.
-   - `store.markChallengeDeleted(id)` tracks recently deleted IDs and ignores stale realtime/poll payloads so deleted challenges do not flicker back.
-2. **Discord Server Nickname Sync (`supabase/functions/discord-guild-roles/index.ts`, `js/state.js`, `js/main.js`):**
-   - **Discord Developer Portal Requirement:** Enable **Server Members Intent** under **Bot → Privileged Gateway Intents → Server Members Intent = ON** so the bot can read guild members and their server nicknames (`nick`).
-   - Nicknames are resolved via **`server nick → global_name → username`** and keyed across Discord user ID, Supabase user ID, and username so both the campaign roster and Discord challenge embeds stay consistent.
+## What's New in v3.2.5
+1. **Per-Region Discord Role Assignment:** Each region row under **Territories & Regions** includes a **Discord Role** dropdown populated from the connected server's synced roles so GMs can assign or clear region roles right alongside region creation.
+2. **GM View / Player View Toggle:** Switch between **GM View** and **Player View** from the topbar (persisted in `localStorage`) to preview a player's read-only map/notes experience and role-scoped challenge issuance, then switch back with one click.
+3. **Mobile-Friendly Responsive Layout:** Sidebars default to collapsed rails/drawers on narrow screens (`<= 820px`), topbar controls wrap cleanly, touch pan/zoom works on the map canvas, and inspector/challenge panels stay accessible without horizontal overflow.

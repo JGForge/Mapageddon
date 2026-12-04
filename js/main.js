@@ -100,6 +100,9 @@ const btnPngPresetMatchView = document.getElementById("btn-png-preset-match-view
 const btnPngPresetAll = document.getElementById("btn-png-preset-all");
 
 const authBarEl = document.getElementById("auth-bar");
+const btnViewGm = document.getElementById("btn-view-gm");
+const btnViewPlayer = document.getElementById("btn-view-player");
+const inspGmNotesGroupEl = document.getElementById("insp-gm-notes-group");
 const btnOpenHostModal = document.getElementById("btn-open-host-modal");
 const btnSaveCloud = document.getElementById("btn-save-cloud");
 const campLoggedOutEl = document.getElementById("campaign-hub-logged-out");
@@ -136,8 +139,6 @@ const gmGuildSelect = document.getElementById("gm-guild-select");
 const gmGuildIdInput = document.getElementById("gm-guild-id-input");
 const gmNotifyChannelSelect = document.getElementById("gm-notify-channel-select");
 const gmServerRolesInput = document.getElementById("gm-server-roles-input");
-const gmRoleRegionMappingsEl = document.getElementById("gm-role-region-mappings");
-const btnSaveRoleConfig = document.getElementById("btn-save-role-config");
 
 const activeChallengesCountEl = document.getElementById("active-challenges-count");
 const roleEligibilityHintEl = document.getElementById("role-eligibility-hint");
@@ -218,7 +219,8 @@ function initSidebarCollapseControls() {
   const btnExpandRight = document.getElementById("btn-expand-right-sidebar");
   if (!workspaceEl) return;
 
-  let state = { left: false, right: false };
+  const isNarrowDefault = window.innerWidth <= 820;
+  let state = { left: isNarrowDefault, right: isNarrowDefault };
   try {
     const raw = localStorage.getItem(SIDEBAR_COLLAPSE_STORAGE_KEY);
     if (raw) {
@@ -352,6 +354,23 @@ btnEnterChallengeMode?.addEventListener("click", () => {
 btnCancelChallengeMode?.addEventListener("click", () => {
   store.exitChallengeMode();
   setStatus("Challenge Mode cancelled.", "info");
+});
+
+
+btnViewGm?.addEventListener("click", () => {
+  store.setViewMode("gm");
+  setStatus("Switched to GM View.", "info");
+});
+
+btnViewPlayer?.addEventListener("click", () => {
+  if (store.challengeMode?.active) {
+    store.exitChallengeMode();
+  }
+  if (store.mode !== "select") {
+    store.setMode("select");
+  }
+  store.setViewMode("player");
+  setStatus("Switched to Player View.", "info");
 });
 
 let statusTimer = null;
@@ -655,7 +674,55 @@ function renderRegionControls() {
     });
 
     row.append(selectBtn, colorInput, delBtn);
-    regionPaletteEl.appendChild(row);
+
+    const cardWrap = document.createElement("div");
+    cardWrap.className = "region-card-item";
+    cardWrap.appendChild(row);
+
+    const availableRoles = Array.isArray(store.serverRoles) ? store.serverRoles : [];
+    const roleRow = document.createElement("div");
+    roleRow.className = "region-role-row";
+
+    const roleLbl = document.createElement("span");
+    roleLbl.className = "region-role-label";
+    roleLbl.textContent = "Discord Role:";
+
+    const roleSelect = document.createElement("select");
+    roleSelect.className = "input-control input-compact region-role-select";
+    roleSelect.title = `Assign Discord role for ${region.name}`;
+
+    const noneRoleOpt = document.createElement("option");
+    noneRoleOpt.value = "";
+    noneRoleOpt.textContent = availableRoles.length > 0 ? "— None (Unmapped) —" : "— Sync Server for roles —";
+    roleSelect.appendChild(noneRoleOpt);
+
+    const currentMappedRole = store.getRegionDiscordRole(region.id);
+    const roleOptionsList =
+      currentMappedRole && !availableRoles.includes(currentMappedRole)
+        ? [currentMappedRole, ...availableRoles]
+        : availableRoles;
+
+    for (const rName of roleOptionsList) {
+      const rOpt = document.createElement("option");
+      rOpt.value = rName;
+      rOpt.textContent = rName;
+      roleSelect.appendChild(rOpt);
+    }
+
+    roleSelect.value = currentMappedRole;
+    roleSelect.disabled = !store.canEditMap();
+    roleSelect.addEventListener("change", () => {
+      store.setRegionDiscordRole(region.id, roleSelect.value);
+      if (roleSelect.value) {
+        setStatus(`Mapped Discord role "${roleSelect.value}" → ${region.name}.`, "success");
+      } else {
+        setStatus(`Cleared Discord role mapping for ${region.name}.`, "info");
+      }
+    });
+
+    roleRow.append(roleLbl, roleSelect);
+    cardWrap.appendChild(roleRow);
+    regionPaletteEl.appendChild(cardWrap);
   }
 
   const currentInspectorVal = inspControlSelect.value;
@@ -1322,46 +1389,12 @@ gmNotifyChannelSelect?.addEventListener("change", () => {
 });
 
 function renderRoleMappingConfig() {
-  const isOrganizer = store.activeCampaign && store.getActiveRole() === "organizer";
+  const isOrganizer = store.activeCampaign && store.isActualOrganizer() && store.viewMode !== "player";
   gmRoleConfigBoxEl.classList.toggle("hidden", !isOrganizer);
   if (!isOrganizer) return;
 
   if (document.activeElement !== gmGuildIdInput) gmGuildIdInput.value = store.discordGuildId || "";
-  if (document.activeElement !== gmServerRolesInput) gmServerRolesInput.value = (store.serverRoles || []).join(", ");
   renderNotifyChannelDropdown();
-
-  const regions = store.getRegions();
-  gmRoleRegionMappingsEl.innerHTML = "";
-  for (const roleName of store.serverRoles || []) {
-    const row = document.createElement("div");
-    row.className = "role-map-row";
-
-    const lbl = document.createElement("span");
-    lbl.className = "role-map-name";
-    lbl.textContent = `Role: ${roleName}`;
-
-    const sel = document.createElement("select");
-    sel.className = "input-control input-compact";
-    const noneOpt = document.createElement("option");
-    noneOpt.value = "";
-    noneOpt.textContent = "— No Region —";
-    sel.appendChild(noneOpt);
-
-    for (const reg of regions) {
-      const opt = document.createElement("option");
-      opt.value = reg.id;
-      opt.textContent = reg.name;
-      sel.appendChild(opt);
-    }
-    sel.value = store.roleRegionMap?.[roleName] || "";
-    sel.addEventListener("change", () => {
-      const nextMap = { ...store.roleRegionMap, [roleName]: sel.value };
-      store.setDiscordGuildConfig({ roleRegionMap: nextMap });
-    });
-
-    row.append(lbl, sel);
-    gmRoleRegionMappingsEl.appendChild(row);
-  }
 }
 
 let syncedDiscordGuilds = [];
@@ -1946,6 +1979,21 @@ function syncUI() {
     btn.classList.toggle("selected", btn.dataset.featureId === store.activeFeaturePresetId);
   }
 
+  const isPlayerPreview = store.isActualOrganizer() && store.viewMode === "player";
+  const canEdit = store.canEditMap();
+
+  if (btnViewGm) btnViewGm.classList.toggle("active", !isPlayerPreview);
+  if (btnViewPlayer) btnViewPlayer.classList.toggle("active", isPlayerPreview);
+
+  if (inspGmNotesGroupEl) {
+    inspGmNotesGroupEl.classList.toggle("hidden", isPlayerPreview);
+  }
+  if (inspTerrainSelect) inspTerrainSelect.disabled = !canEdit;
+  if (inspControlSelect) inspControlSelect.disabled = !canEdit;
+  if (inspRevealedBtn) inspRevealedBtn.disabled = !canEdit;
+  if (inspContestedBtn) inspContestedBtn.disabled = !canEdit;
+  if (inspGmNotes) inspGmNotes.readOnly = !canEdit;
+
   renderAuthAndCampaignHub();
   renderRoleMappingConfig();
   renderChallengesPanel();
@@ -2083,6 +2131,14 @@ window.addEventListener("unhandledrejection", (ev) => {
 });
 
 try {
+  try {
+    const savedViewMode = localStorage.getItem("mapageddon.v3.2.5.viewMode");
+    if (savedViewMode === "player" || savedViewMode === "gm") {
+      store.viewMode = savedViewMode;
+    }
+  } catch {
+    // ignore
+  }
   initCollapsibleSections();
   initSidebarCollapseControls();
   initPresetLists();

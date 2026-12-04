@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mapageddon GxG v3.2.4 — Hex Map Editor</title>
+  <title>Mapageddon GxG v3.2.5 — Hex Map Editor</title>
   <link rel="stylesheet" href="css/editor.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-brand">
-      <h1>Mapageddon GxG <span class="badge">v3.2.4</span></h1>
+      <h1>Mapageddon GxG <span class="badge">v3.2.5</span></h1>
       <input
         type="text"
         id="map-title-input"
@@ -20,6 +20,10 @@
     </div>
 
     <div class="topbar-actions">
+      <div id="view-mode-switch" class="view-mode-switch" role="group" aria-label="GM or Player View toggle">
+        <button id="btn-view-gm" type="button" class="view-switch-btn active">GM View</button>
+        <button id="btn-view-player" type="button" class="view-switch-btn">Player View</button>
+      </div>
       <div id="auth-bar" class="auth-bar">
         <button id="btn-discord-login" type="button" class="btn btn-discord" title="Sign in with Discord to host or join campaigns">
           Sign in with Discord
@@ -142,14 +146,9 @@
                     Posts automatically when a challenge is issued or resolved.
                   </span>
                 </div>
-                <div class="field-group" style="margin-top:6px;">
-                  <label for="gm-server-roles-input">Server Roles (comma-separated)</label>
-                  <input type="text" id="gm-server-roles-input" class="input-control input-compact" placeholder="Marauders, Desecrators, Gatebreakers" />
-                </div>
-                <div id="gm-role-region-mappings" class="role-mapping-list" style="margin-top:6px;"></div>
-                <button id="btn-save-role-config" type="button" class="btn btn-secondary btn-sm btn-full" style="margin-top:6px;">
-                  Apply Role &amp; Channel Config
-                </button>
+                <p class="hint" style="margin:6px 0 0 0;">
+                  Assign Discord roles to each map region directly inside <strong>Territories &amp; Regions</strong>.
+                </p>
               </div>
             </div>
           </div>
