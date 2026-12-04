@@ -62,7 +62,9 @@ export function extractDiscordProfile(user) {
     user.email ||
     "Commander";
   const avatar = meta.avatar_url || meta.picture || "";
-  return { id: user.id, username, avatar };
+  const discordId = String(meta.provider_id || meta.sub || "").trim();
+  const rawHandle = String(meta.preferred_username || meta.user_name || meta.name || username || "").trim();
+  return { id: user.id, discordId, handle: rawHandle, username, avatar };
 }
 
 function generateInviteCode(title = "ARMAGEDDON") {
@@ -334,11 +336,24 @@ export async function updateCampaignChallenge(challengeId, patch) {
 }
 
 export async function deleteCampaignChallenge(challengeId) {
-  const { error } = await supabase
+  const cleanId = String(challengeId || "").trim();
+  if (!cleanId) throw new Error("Missing challenge ID.");
+
+  const { data, error } = await supabase
     .from("challenges")
     .delete()
-    .eq("id", challengeId);
-  if (error) throw formatSupabaseError(error, "Could not delete challenge.");
+    .eq("id", cleanId)
+    .select("id");
+
+  if (error) {
+    throw formatSupabaseError(error, "Could not delete challenge.");
+  }
+  if (!Array.isArray(data) || data.length === 0) {
+    throw new Error(
+      "Challenge could not be deleted (0 rows affected). Check Supabase RLS DELETE policy on public.challenges."
+    );
+  }
+  return data[0];
 }
 
 export function subscribeToChallengeUpdates(campaignId, onChallengeChange) {

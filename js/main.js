@@ -1059,7 +1059,17 @@ async function activateHostedCampaign(campaignId) {
       .catch(() => {});
   }
   await refreshCampaignChallenges(campaign.id);
-  unsubscribeChallenges = subscribeToChallengeUpdates(campaign.id, async () => {
+  unsubscribeChallenges = subscribeToChallengeUpdates(campaign.id, async (payload) => {
+    const evType = String(payload?.eventType || "").toUpperCase();
+    const removedId = payload?.old?.id;
+    if (evType === "DELETE" && removedId) {
+      store.markChallengeDeleted(removedId);
+      return;
+    }
+    const incomingId = payload?.new?.id;
+    if (incomingId && store.recentlyDeletedChallengeIds?.has(incomingId)) {
+      return;
+    }
     await refreshCampaignChallenges(campaign.id);
   });
 
@@ -1388,7 +1398,10 @@ async function runBotGuildSync(explicitGuildId = "") {
     btnSyncBotGuilds.disabled = true;
     setStatus("Syncing servers and roles via Mapageddon bot...", "info");
     const guildIdToUse = (explicitGuildId || gmGuildIdInput.value || store.discordGuildId || "").trim();
-    const res = await syncDiscordBotGuildData({ guildId: guildIdToUse });
+    const res = await syncDiscordBotGuildData({
+      guildId: guildIdToUse,
+      supabaseUserId: store.user?.id || ""
+    });
     if (!res) {
       setStatus("Could not reach discord-guild-roles Edge Function yet. You can still set roles manually.", "info");
       return;
@@ -1408,7 +1421,17 @@ async function runBotGuildSync(explicitGuildId = "") {
       }
     }
     const nextNicknames =
-      res.memberNicknames && typeof res.memberNicknames === "object" ? res.memberNicknames : {};
+      res.memberNicknames && typeof res.memberNicknames === "object" ? { ...res.memberNicknames } : {};
+    for (const m of store.campaignMembers || []) {
+      const mNick =
+        (m.user_id && nextNicknames[m.user_id]) ||
+        (m.discord_username && nextNicknames[m.discord_username]) ||
+        (m.discord_username && nextNicknames[m.discord_username.toLowerCase()]) ||
+        "";
+      if (mNick && m.user_id) {
+        nextNicknames[m.user_id] = mNick;
+      }
+    }
     store.setDiscordGuildConfig({
       guildId: nextGuildId,
       serverRoles: nextRoles,
@@ -1663,12 +1686,17 @@ function renderChallengesPanel() {
       delBtn.addEventListener("click", async () => {
         if (!window.confirm(`Cancel and delete challenge [${chal.origin_hex}] → [${chal.target_hex}]?`)) return;
         try {
+          delBtn.disabled = true;
           await deleteCampaignChallenge(chal.id);
-          store.removeChallengeLocal(chal.id);
-          await refreshCampaignChallenges(store.activeCampaign.id);
-          setStatus("Challenge deleted.", "info");
+          store.markChallengeDeleted(chal.id);
+          setStatus("Challenge deleted.", "success");
         } catch (err) {
-          setStatus(err.message || "Could not delete challenge.", "error");
+          setStatus(
+            `Delete failed: ${err?.message || "Could not delete challenge from server."}`,
+            "error"
+          );
+        } finally {
+          delBtn.disabled = false;
         }
       });
 

@@ -1,6 +1,10 @@
-# Mapageddon GxG v3.2.3 — Map-Click Challenge Mode, Roster Nicknames & GM Challenge Controls
+# Mapageddon GxG v3.2.4 — Reliable Challenge Deletion & Server Nickname Sync
 
-## What's New in v3.2.3
-1. **Interactive Map-Click Challenge Mode:** Click **Issue Challenge** in the right Inspector panel, click a controlled origin hex to highlight valid opposing targets (including **Launch Tower** expanded range across the map), and click a highlighted target to issue the challenge (`Esc` or **Cancel** exits Challenge Mode).
-2. **GM Roster & Server Nickname Sync:** Syncing a Discord server pulls member server nicknames (`nick`) via `discord-guild-roles` for display in the roster and consistent use in Discord challenge notification embeds.
-3. **GM Challenge Management:** Organizers can **Edit**, **Force Attacker**, **Force Defender**, or **Cancel / Delete** challenges directly from challenge cards.
+## Fixes in v3.2.4
+1. **Challenge Delete Reliability (`supabase/challenge_delete_policy_v3_2_4.sql`, `js/supabaseClient.js`, `js/state.js`, `js/main.js`):**
+   - Run **`supabase/challenge_delete_policy_v3_2_4.sql`** (or the updated `supabase/rls_fix_v3_2_1.sql`) in Supabase SQL Editor so `DELETE` is granted and allowed by RLS on `public.challenges`.
+   - `deleteCampaignChallenge()` now requests `.select("id")` to confirm rows were actually deleted on the server and throws a clear error if 0 rows were affected or RLS denied the request.
+   - `store.markChallengeDeleted(id)` tracks recently deleted IDs and ignores stale realtime/poll payloads so deleted challenges do not flicker back.
+2. **Discord Server Nickname Sync (`supabase/functions/discord-guild-roles/index.ts`, `js/state.js`, `js/main.js`):**
+   - **Discord Developer Portal Requirement:** Enable **Server Members Intent** under **Bot → Privileged Gateway Intents → Server Members Intent = ON** so the bot can read guild members and their server nicknames (`nick`).
+   - Nicknames are resolved via **`server nick → global_name → username`** and keyed across Discord user ID, Supabase user ID, and username so both the campaign roster and Discord challenge embeds stay consistent.

@@ -50,6 +50,7 @@ export class EditorStore {
     this.notifyChannelName = "";
     this.guildChannels = [];
     this.challenges = [];
+    this.recentlyDeletedChallengeIds = new Set();
 
     // v3.2.3 Interactive Map Challenge Issuance state
     this.challengeMode = {
@@ -179,35 +180,65 @@ export class EditorStore {
   }
 
   setChallenges(challenges = []) {
-    this.challenges = Array.isArray(challenges) ? challenges : [];
+    const incoming = Array.isArray(challenges) ? challenges : [];
+    // Filter out any challenge IDs we just deleted if a slow replica/realtime event lags
+    for (const row of incoming) {
+      if (row?.id && this.recentlyDeletedChallengeIds.has(row.id)) {
+        // Still present in DB response: keep removed locally only if still in delete window, or clear if truly gone
+      }
+    }
+    this.challenges = incoming.filter((row) => !row?.id || !this.recentlyDeletedChallengeIds.has(row.id));
     this.emit();
+  }
+
+  lookupSyncedNicknameForKeys(keys = []) {
+    if (!this.memberNicknames || typeof this.memberNicknames !== "object") return "";
+    for (const rawKey of keys) {
+      const k = String(rawKey || "").trim();
+      if (!k) continue;
+      if (this.memberNicknames[k]) return String(this.memberNicknames[k]).trim();
+      const lower = k.toLowerCase();
+      if (this.memberNicknames[lower]) return String(this.memberNicknames[lower]).trim();
+    }
+    return "";
   }
 
   getMemberDisplayName(member) {
     if (!member) return "Commander";
-    const nick =
-      (member.user_id && this.memberNicknames?.[member.user_id]) ||
-      member.nickname ||
-      member.nick ||
-      "";
-    const cleanNick = String(nick || "").trim();
-    const cleanUser = String(member.discord_username || "").trim();
+    const candidateKeys = [
+      member.user_id,
+      member.discord_id,
+      member.provider_id,
+      member.discord_username,
+      member.username
+    ];
+    const syncedNick = this.lookupSyncedNicknameForKeys(candidateKeys);
+    const directNick = String(member.nickname || member.nick || "").trim();
+    const cleanNick = syncedNick || directNick;
+    const cleanUser = String(member.discord_username || member.global_name || "").trim();
     return cleanNick || cleanUser || "Commander";
   }
 
   getActivePlayerDisplayName() {
     if (!this.user) return "Commander";
     const member = (this.campaignMembers || []).find((m) => m.user_id === this.user.id);
-    const nickFromMap = this.memberNicknames?.[this.user.id] || member?.nickname || "";
     const meta = this.user.user_metadata || {};
-    const fallbackName =
-      meta.custom_claims?.global_name ||
-      meta.full_name ||
-      meta.name ||
-      meta.preferred_username ||
-      member?.discord_username ||
-      "Commander";
-    return String(nickFromMap || "").trim() || String(fallbackName || "").trim() || "Commander";
+    const discordId = String(meta.provider_id || meta.sub || "").trim();
+    const handle = String(meta.preferred_username || meta.user_name || meta.name || "").trim();
+    const globalName = String(meta.custom_claims?.global_name || meta.full_name || "").trim();
+    const username = String(member?.discord_username || handle || meta.name || meta.email || "Commander").trim();
+
+    const syncedNick = this.lookupSyncedNicknameForKeys([
+      this.user.id,
+      discordId,
+      member?.discord_id,
+      member?.discord_username,
+      handle,
+      username
+    ]);
+    const directNick = String(member?.nickname || member?.nick || "").trim();
+
+    return syncedNick || directNick || globalName || username || "Commander";
   }
 
   hexHasLaunchTower(hex) {
@@ -319,8 +350,18 @@ export class EditorStore {
     this.emit();
   }
 
+  markChallengeDeleted(challengeId) {
+    if (!challengeId) return;
+    this.recentlyDeletedChallengeIds.add(challengeId);
+    this.challenges = (this.challenges || []).filter((c) => c.id !== challengeId);
+    this.emit();
+    setTimeout(() => {
+      this.recentlyDeletedChallengeIds.delete(challengeId);
+    }, 10000);
+  }
+
   upsertChallengeLocal(challengeRow) {
-    if (!challengeRow?.id) return;
+    if (!challengeRow?.id || this.recentlyDeletedChallengeIds.has(challengeRow.id)) return;
     const existingIdx = (this.challenges || []).findIndex((c) => c.id === challengeRow.id);
     if (existingIdx >= 0) {
       this.challenges[existingIdx] = { ...this.challenges[existingIdx], ...challengeRow };
@@ -331,8 +372,7 @@ export class EditorStore {
   }
 
   removeChallengeLocal(challengeId) {
-    this.challenges = (this.challenges || []).filter((c) => c.id !== challengeId);
-    this.emit();
+    this.markChallengeDeleted(challengeId);
   }
 
 

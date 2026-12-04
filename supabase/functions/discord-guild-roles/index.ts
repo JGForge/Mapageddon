@@ -79,6 +79,7 @@ serve(async (req) => {
     // Action 1 (default): Sync bot guilds, roles, and text channels
     let guildId = String(body.guildId || "").trim();
     const discordUserId = String(body.discordUserId || "").trim();
+    const supabaseUserId = String(body.supabaseUserId || "").trim();
     const userAccessToken = String(body.userAccessToken || "").trim();
 
     const botHeaders = {
@@ -142,30 +143,57 @@ serve(async (req) => {
 
       serverRoles = usableRoles.map((r) => r.name);
 
+      const registerMemberDisplay = (
+        uid: string,
+        uname: string,
+        gname: string,
+        nick: string,
+        extraSupabaseId = ""
+      ) => {
+        const cleanNick = String(nick || "").trim();
+        const cleanGlobal = String(gname || "").trim();
+        const cleanUser = String(uname || "").trim();
+        // Fallback chain: server nick -> global_name -> username
+        const resolved = cleanNick || cleanGlobal || cleanUser;
+        if (!resolved) return;
+
+        const keys = [uid, uname, uname.toLowerCase(), gname, gname.toLowerCase(), extraSupabaseId];
+        for (const k of keys) {
+          const cleanKey = String(k || "").trim();
+          if (cleanKey) {
+            memberNicknames[cleanKey] = resolved;
+          }
+        }
+      };
+
       if (discordUserId) {
         const memberRes = await fetch(
           `${DISCORD_API}/guilds/${encodeURIComponent(guildId)}/members/${encodeURIComponent(discordUserId)}`,
           { headers: botHeaders }
         );
         if (memberRes.ok) {
-          const memberData: { roles?: string[]; nick?: string | null; user?: { id?: string; username?: string; global_name?: string } } =
-            await memberRes.json();
+          const memberData: {
+            roles?: string[];
+            nick?: string | null;
+            user?: { id?: string; username?: string; global_name?: string };
+          } = await memberRes.json();
           const memberRoleIds = new Set(memberData.roles || []);
           memberRoleNames = usableRoles
             .filter((r) => memberRoleIds.has(r.id))
             .map((r) => r.name);
-          const resolvedNick = String(memberData.nick || memberData.user?.global_name || "").trim();
-          if (resolvedNick) {
-            if (memberData.user?.id) memberNicknames[memberData.user.id] = resolvedNick;
-            if (memberData.user?.username) memberNicknames[memberData.user.username] = resolvedNick;
-            memberNicknames[discordUserId] = resolvedNick;
-          }
+          registerMemberDisplay(
+            memberData.user?.id || discordUserId,
+            memberData.user?.username || "",
+            memberData.user?.global_name || "",
+            memberData.nick || "",
+            supabaseUserId
+          );
         }
       }
 
-      // Fetch guild member list to map server nicknames for roster & notifications
+      // Fetch guild member list (requires Server Members Intent enabled on bot)
       const guildMembersRes = await fetch(
-        `${DISCORD_API}/guilds/${encodeURIComponent(guildId)}/members?limit=200`,
+        `${DISCORD_API}/guilds/${encodeURIComponent(guildId)}/members?limit=500`,
         { headers: botHeaders }
       );
       if (guildMembersRes.ok) {
@@ -174,15 +202,12 @@ serve(async (req) => {
           user?: { id?: string; username?: string; global_name?: string };
         }> = await guildMembersRes.json();
         for (const gm of guildMembers) {
-          const nick = String(gm.nick || "").trim();
-          const uname = String(gm.user?.username || "").trim();
-          const gname = String(gm.user?.global_name || "").trim();
-          const uid = String(gm.user?.id || "").trim();
-          const display = nick || gname || uname;
-          if (display) {
-            if (uid) memberNicknames[uid] = display;
-            if (uname) memberNicknames[uname] = display;
-          }
+          registerMemberDisplay(
+            gm.user?.id || "",
+            gm.user?.username || "",
+            gm.user?.global_name || "",
+            gm.nick || ""
+          );
         }
       }
 
