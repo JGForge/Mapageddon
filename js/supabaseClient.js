@@ -279,6 +279,28 @@ export async function fetchDiscordGuildRoles({ guildId, discordUserId }) {
   return Array.isArray(res?.roles) ? res.roles : null;
 }
 
+export async function postDiscordChallengeNotification({ channelId, content = "", embed = null }) {
+  const cleanChannelId = String(channelId || "").trim();
+  if (!cleanChannelId) return { ok: false, skipped: true };
+
+  try {
+    const { data, error } = await supabase.functions.invoke("discord-guild-roles", {
+      body: {
+        action: "post_challenge_notification",
+        channelId: cleanChannelId,
+        content,
+        embed
+      }
+    });
+    if (error) {
+      return { ok: false, error: error.message || "Edge function call failed." };
+    }
+    return data || { ok: false, error: "Empty response from notification service." };
+  } catch (err) {
+    return { ok: false, error: err?.message || "Could not post Discord notification." };
+  }
+}
+
 export async function fetchCampaignChallenges(campaignId) {
   if (!campaignId) return [];
   const { data, error } = await supabase

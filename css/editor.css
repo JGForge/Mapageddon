@@ -155,3 +155,207 @@ body { display: flex; flex-direction: column; }
 .challenge-meta { font-size: 11px; color: var(--text-secondary); }
 .challenge-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
 .bot-invite-row { display: flex; gap: 6px; align-items: center; }
+
+
+/* =========================================================
+   v3.2.2 Collapsible Sections & Full Sidebar Collapse Rails
+   ========================================================= */
+
+.workspace {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  overflow: hidden;
+}
+
+.panel-left,
+.panel-right {
+  flex-shrink: 0;
+  transition: width 0.22s ease, min-width 0.22s ease, opacity 0.18s ease, padding 0.22s ease;
+}
+
+.panel-left {
+  width: 310px;
+}
+
+.panel-right {
+  width: 300px;
+}
+
+.canvas-stage {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.workspace.left-collapsed .panel-left {
+  width: 0 !important;
+  min-width: 0 !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  border-right: none !important;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.workspace.right-collapsed .panel-right {
+  width: 0 !important;
+  min-width: 0 !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  border-left: none !important;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.sidebar-chrome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: rgba(15, 23, 42, 0.72);
+  border-bottom: 1px solid var(--border-subtle, #263042);
+}
+
+.sidebar-chrome-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary, #94a3b8);
+}
+
+.sidebar-collapse-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle, #2d3748);
+  background: var(--bg-elevated, #1e293b);
+  color: var(--text-primary, #f1f5f9);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.sidebar-collapse-btn:hover {
+  background: #2b3952;
+  border-color: #4f9cf9;
+}
+
+.sidebar-rail {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  width: 30px;
+  flex-shrink: 0;
+  background: var(--bg-panel, #141922);
+  padding-top: 10px;
+  z-index: 15;
+}
+
+.sidebar-rail-left {
+  border-right: 1px solid var(--border-subtle, #263042);
+}
+
+.sidebar-rail-right {
+  border-left: 1px solid var(--border-subtle, #263042);
+}
+
+.workspace.left-collapsed .sidebar-rail-left {
+  display: flex;
+}
+
+.workspace.right-collapsed .sidebar-rail-right {
+  display: flex;
+}
+
+.rail-toggle-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 24px;
+  padding: 8px 2px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle, #2d3748);
+  background: var(--bg-elevated, #1e293b);
+  color: var(--text-primary, #f1f5f9);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.rail-toggle-btn:hover {
+  background: #2b3952;
+  border-color: #4f9cf9;
+}
+
+.rail-arrow {
+  font-size: 11px;
+  line-height: 1;
+}
+
+.rail-label {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* Collapsible Panel Sections */
+.section-collapse-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  border: none;
+  color: var(--text-primary, #f1f5f9);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  text-align: left;
+}
+
+.section-collapse-header:hover .section-title-text {
+  color: #7cc0ff;
+}
+
+.section-chevron {
+  font-size: 13px;
+  line-height: 1;
+  color: var(--text-secondary, #94a3b8);
+  transition: transform 0.18s ease;
+}
+
+.panel-section.is-collapsed .section-chevron {
+  transform: rotate(-90deg);
+}
+
+.panel-section .section-body {
+  margin-top: 10px;
+}
+
+.panel-section.is-collapsed .section-body {
+  display: none;
+}
+
+.section-subbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}

@@ -41,10 +41,13 @@ export class EditorStore {
     this.campaignMembers = [];
     this.hasUnsavedCloudChanges = false;
 
-    // v3.1/v3.2 Discord Server Role Mapping & Challenges state
+    // v3.1/v3.2.2 Discord Server Role Mapping, Notification Channel & Challenges state
     this.discordGuildId = "";
     this.serverRoles = [];
     this.roleRegionMap = {};
+    this.notifyChannelId = "";
+    this.notifyChannelName = "";
+    this.guildChannels = [];
     this.challenges = [];
 
     this.listeners = new Set();
@@ -118,19 +121,26 @@ export class EditorStore {
     this.roleRegionMap = meta.roleRegionMap && typeof meta.roleRegionMap === "object"
       ? { ...meta.roleRegionMap }
       : {};
+    this.notifyChannelId = meta.notifyChannelId || "";
+    this.notifyChannelName = meta.notifyChannelName || "";
 
     this.emit();
   }
 
-  setDiscordGuildConfig({ guildId, serverRoles, roleRegionMap } = {}) {
+  setDiscordGuildConfig({ guildId, serverRoles, roleRegionMap, notifyChannelId, notifyChannelName, guildChannels } = {}) {
     if (typeof guildId === "string") this.discordGuildId = guildId;
     if (Array.isArray(serverRoles)) this.serverRoles = [...serverRoles];
     if (roleRegionMap && typeof roleRegionMap === "object") this.roleRegionMap = { ...roleRegionMap };
+    if (typeof notifyChannelId === "string") this.notifyChannelId = notifyChannelId;
+    if (typeof notifyChannelName === "string") this.notifyChannelName = notifyChannelName;
+    if (Array.isArray(guildChannels)) this.guildChannels = [...guildChannels];
     if (this.map) {
       this.map.discordConfig = {
         guildId: this.discordGuildId,
         serverRoles: [...this.serverRoles],
-        roleRegionMap: { ...this.roleRegionMap }
+        roleRegionMap: { ...this.roleRegionMap },
+        notifyChannelId: this.notifyChannelId,
+        notifyChannelName: this.notifyChannelName
       };
     }
     this.markCloudDirty();

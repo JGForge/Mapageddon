@@ -72,7 +72,9 @@ export function normalizeMapDocument(raw) {
     roleRegionMap:
       raw.discordConfig?.roleRegionMap && typeof raw.discordConfig.roleRegionMap === "object"
         ? { ...raw.discordConfig.roleRegionMap }
-        : {}
+        : {},
+    notifyChannelId: typeof raw.discordConfig?.notifyChannelId === "string" ? raw.discordConfig.notifyChannelId : "",
+    notifyChannelName: typeof raw.discordConfig?.notifyChannelName === "string" ? raw.discordConfig.notifyChannelName : ""
   };
 
   return base;

@@ -98,7 +98,9 @@ export function createBlankMap(optionsOrWidth = {}, heightArg, orientationArg, p
     discordConfig: {
       guildId: "",
       serverRoles: [],
-      roleRegionMap: {}
+      roleRegionMap: {},
+      notifyChannelId: "",
+      notifyChannelName: ""
     },
     hexes
   };
@@ -181,7 +183,15 @@ export function resizeMapDocument(mapDoc, nextWidth, nextHeight) {
       orientation
     },
     regions: Array.isArray(mapDoc?.regions) ? mapDoc.regions.map((reg) => ({ ...reg })) : [],
-    discordConfig: mapDoc?.discordConfig ? { ...mapDoc.discordConfig } : { guildId: "", serverRoles: [], roleRegionMap: {} },
+    discordConfig: mapDoc?.discordConfig
+      ? {
+          guildId: mapDoc.discordConfig.guildId || "",
+          serverRoles: Array.isArray(mapDoc.discordConfig.serverRoles) ? [...mapDoc.discordConfig.serverRoles] : [],
+          roleRegionMap: mapDoc.discordConfig.roleRegionMap ? { ...mapDoc.discordConfig.roleRegionMap } : {},
+          notifyChannelId: mapDoc.discordConfig.notifyChannelId || "",
+          notifyChannelName: mapDoc.discordConfig.notifyChannelName || ""
+        }
+      : { guildId: "", serverRoles: [], roleRegionMap: {}, notifyChannelId: "", notifyChannelName: "" },
     hexes: nextHexes
   };
 }

@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mapageddon GxG v3.2.1 — Hex Map Editor</title>
+  <title>Mapageddon GxG v3.2.2 — Hex Map Editor</title>
   <link rel="stylesheet" href="css/editor.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-brand">
-      <h1>Mapageddon GxG <span class="badge">v3.2.1</span></h1>
+      <h1>Mapageddon GxG <span class="badge">v3.2.2</span></h1>
       <input
         type="text"
         id="map-title-input"
@@ -53,187 +53,251 @@
     </div>
   </header>
 
-  <main class="workspace">
+  <main id="workspace-root" class="workspace">
+    <!-- Left Sidebar Collapsed Strip -->
+    <div id="left-sidebar-rail" class="sidebar-rail sidebar-rail-left" aria-label="Expand tools sidebar">
+      <button id="btn-expand-left-sidebar" type="button" class="rail-toggle-btn" title="Expand left sidebar">
+        <span class="rail-arrow">▶</span>
+        <span class="rail-label">Tools</span>
+      </button>
+    </div>
+
     <!-- Left Sidebar: Campaign Hub, Tool Mode, Overlays, Regions, Terrain & Features -->
-    <aside class="panel panel-left">
-      <section class="panel-section" id="campaign-hub-section">
-        <h2>Hosted Campaign</h2>
-        <div id="campaign-hub-logged-out">
-          <p class="hint" style="margin-top:0;">
-            Sign in with Discord to host your JSON map online, switch campaigns, and invite players via link.
-          </p>
-        </div>
-        <div id="campaign-hub-logged-in" class="hidden">
-          <div class="field-group" style="margin-bottom:8px;">
-            <label for="campaign-switcher-select">Active Session</label>
-            <select id="campaign-switcher-select" class="input-control">
-              <option value="">Local Scratchpad (Offline)</option>
-            </select>
+    <aside id="left-sidebar" class="panel panel-left">
+      <div class="sidebar-chrome">
+        <span class="sidebar-chrome-title">Campaign &amp; Map Tools</span>
+        <button id="btn-collapse-left-sidebar" type="button" class="sidebar-collapse-btn" title="Collapse left sidebar" aria-label="Collapse left sidebar">
+          ◀
+        </button>
+      </div>
+
+      <section class="panel-section" id="campaign-hub-section" data-section-id="hosted-campaign">
+        <button type="button" class="section-collapse-header" aria-expanded="true">
+          <span class="section-title-text">Hosted Campaign</span>
+          <span class="section-chevron" aria-hidden="true">▾</span>
+        </button>
+        <div class="section-body">
+          <div id="campaign-hub-logged-out">
+            <p class="hint" style="margin-top:0;">
+              Sign in with Discord to host your JSON map online, switch campaigns, and invite players via link.
+            </p>
           </div>
-          <div id="active-campaign-card" class="campaign-card hidden">
-            <div class="campaign-card-top">
-              <span id="camp-role-badge" class="pill active">Organizer</span>
-              <span id="camp-invite-code" class="coord-badge" style="font-size:12px;">CODE</span>
+          <div id="campaign-hub-logged-in" class="hidden">
+            <div class="field-group" style="margin-bottom:8px;">
+              <label for="campaign-switcher-select">Active Session</label>
+              <select id="campaign-switcher-select" class="input-control">
+                <option value="">Local Scratchpad (Offline)</option>
+              </select>
             </div>
-            <div class="campaign-card-actions">
-              <button id="btn-copy-invite-link" type="button" class="btn btn-secondary btn-sm" style="flex:1;">
-                Copy Invite Link
-              </button>
-              <button id="btn-copy-discord-invite" type="button" class="btn btn-discord btn-sm" style="flex:1;">
-                Copy Discord Post
-              </button>
-            </div>
-            <div class="field-group" style="margin-top:8px;">
-              <label>Roster &amp; Server Roles (<span id="camp-member-count">0</span>)</label>
-              <ul id="camp-member-list" class="feature-list"></ul>
-            </div>
-            <div id="gm-role-config-box" class="gm-config-box hidden">
-              <div class="gm-config-title">GM Bot Role Mapping</div>
-              <div class="bot-invite-row">
-                <a
-                  id="btn-invite-mapageddon-bot"
-                  href="https://discord.com/oauth2/authorize?client_id=1577808246666690631&scope=bot&permissions=0"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="btn btn-discord btn-sm"
-                  style="flex:1; text-decoration:none;"
-                >
-                  + Invite Mapageddon Bot
-                </a>
-                <button id="btn-sync-bot-guilds" type="button" class="btn btn-secondary btn-sm">
-                  Sync Roles
+            <div id="active-campaign-card" class="campaign-card hidden">
+              <div class="campaign-card-top">
+                <span id="camp-role-badge" class="pill active">Organizer</span>
+                <span id="camp-invite-code" class="coord-badge" style="font-size:12px;">CODE</span>
+              </div>
+              <div class="campaign-card-actions">
+                <button id="btn-copy-invite-link" type="button" class="btn btn-secondary btn-sm" style="flex:1;">
+                  Copy Invite Link
+                </button>
+                <button id="btn-copy-discord-invite" type="button" class="btn btn-discord btn-sm" style="flex:1;">
+                  Copy Discord Post
                 </button>
               </div>
-              <div class="field-group" style="margin-top:6px;">
-                <label for="gm-guild-select">Connected Discord Server</label>
-                <select id="gm-guild-select" class="input-control input-compact">
-                  <option value="">— Select or enter Server ID below —</option>
-                </select>
+              <div class="field-group" style="margin-top:8px;">
+                <label>Roster &amp; Server Roles (<span id="camp-member-count">0</span>)</label>
+                <ul id="camp-member-list" class="feature-list"></ul>
               </div>
-              <div class="field-group" style="margin-top:6px;">
-                <label for="gm-guild-id-input">Discord Server (Guild) ID</label>
-                <input type="text" id="gm-guild-id-input" class="input-control input-compact" placeholder="Auto-filled on Sync or paste Server ID" />
+              <div id="gm-role-config-box" class="gm-config-box hidden">
+                <div class="gm-config-title">GM Bot Role &amp; Channel Setup</div>
+                <div class="bot-invite-row">
+                  <a
+                    id="btn-invite-mapageddon-bot"
+                    href="https://discord.com/oauth2/authorize?client_id=1577808246666690631&scope=bot&permissions=2048"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="btn btn-discord btn-sm"
+                    style="flex:1; text-decoration:none;"
+                  >
+                    + Invite Mapageddon Bot
+                  </a>
+                  <button id="btn-sync-bot-guilds" type="button" class="btn btn-secondary btn-sm">
+                    Sync Server
+                  </button>
+                </div>
+                <div class="field-group" style="margin-top:6px;">
+                  <label for="gm-guild-select">Connected Discord Server</label>
+                  <select id="gm-guild-select" class="input-control input-compact">
+                    <option value="">— Select or enter Server ID below —</option>
+                  </select>
+                </div>
+                <div class="field-group" style="margin-top:6px;">
+                  <label for="gm-guild-id-input">Discord Server (Guild) ID</label>
+                  <input type="text" id="gm-guild-id-input" class="input-control input-compact" placeholder="Auto-filled on Sync or paste Server ID" />
+                </div>
+                <div class="field-group" style="margin-top:6px;">
+                  <label for="gm-notify-channel-select">Challenge Notifications Channel</label>
+                  <select id="gm-notify-channel-select" class="input-control input-compact">
+                    <option value="">— Off (No Discord channel posts) —</option>
+                  </select>
+                  <span class="hint" style="margin-top:3px;">
+                    Posts automatically when a challenge is issued or resolved.
+                  </span>
+                </div>
+                <div class="field-group" style="margin-top:6px;">
+                  <label for="gm-server-roles-input">Server Roles (comma-separated)</label>
+                  <input type="text" id="gm-server-roles-input" class="input-control input-compact" placeholder="Marauders, Desecrators, Gatebreakers" />
+                </div>
+                <div id="gm-role-region-mappings" class="role-mapping-list" style="margin-top:6px;"></div>
+                <button id="btn-save-role-config" type="button" class="btn btn-secondary btn-sm btn-full" style="margin-top:6px;">
+                  Apply Role &amp; Channel Config
+                </button>
               </div>
-              <div class="field-group" style="margin-top:6px;">
-                <label for="gm-server-roles-input">Server Roles (comma-separated)</label>
-                <input type="text" id="gm-server-roles-input" class="input-control input-compact" placeholder="Marauders, Desecrators, Gatebreakers" />
-              </div>
-              <div id="gm-role-region-mappings" class="role-mapping-list" style="margin-top:6px;"></div>
-              <button id="btn-save-role-config" type="button" class="btn btn-secondary btn-sm btn-full" style="margin-top:6px;">
-                Apply Role Mapping
-              </button>
             </div>
           </div>
         </div>
       </section>
 
-      <section class="panel-section" id="challenges-panel-section">
-        <div class="section-title-row">
-          <h2>Challenges (<span id="active-challenges-count">0</span>)</h2>
-          <button id="btn-open-challenge-modal" type="button" class="btn btn-primary btn-sm">
-            + Issue
-          </button>
-        </div>
-        <p class="hint" id="role-eligibility-hint" style="margin-top:0; margin-bottom:8px;">
-          Sign in &amp; join a hosted campaign to issue or answer challenges by role.
-        </p>
-        <div id="challenges-list" class="challenges-list"></div>
-      </section>
-
-      <section class="panel-section">
-        <h2>Interaction Mode</h2>
-        <div class="mode-toggle mode-toggle-4" role="group" aria-label="Editor interaction mode">
-          <button id="mode-select" class="mode-btn active" data-mode="select">
-            Select / Pan
-          </button>
-          <button id="mode-paint" class="mode-btn" data-mode="paint">
-            Paint Terrain
-          </button>
-          <button id="mode-region" class="mode-btn" data-mode="region">
-            Paint Region
-          </button>
-          <button id="mode-feature" class="mode-btn" data-mode="feature">
-            Place Feature
-          </button>
-        </div>
-        <p class="hint" id="mode-hint">
-          Click any hex to inspect; click and drag anywhere to pan the map.
-        </p>
-      </section>
-
-      <section class="panel-section">
-        <h2>Territories &amp; Regions</h2>
-        <div class="region-creator">
-          <input
-            type="text"
-            id="new-region-name"
-            class="input-control input-compact"
-            placeholder="Region name (e.g. Hive Volcanus)"
-          />
-          <input
-            type="color"
-            id="new-region-color"
-            class="color-picker-input"
-            value="#4b9e5f"
-            title="Choose region highlight color"
-          />
-          <button id="btn-create-region" type="button" class="btn btn-primary btn-sm">
-            + Add
-          </button>
-        </div>
-        <div id="region-palette" class="palette-list"></div>
-      </section>
-
-      <section class="panel-section">
-        <h2>Map Overlays</h2>
-        <div id="overlay-controls-list" class="overlay-list"></div>
-      </section>
-
-      <section class="panel-section">
-        <h2>Grid Dimensions</h2>
-        <div class="resize-controls">
-          <div class="resize-inputs">
-            <label class="mini-field" for="resize-width-input">
-              <span>Cols (W)</span>
-              <input
-                type="number"
-                id="resize-width-input"
-                class="input-control input-compact"
-                min="1"
-                max="100"
-                value="17"
-              />
-            </label>
-            <label class="mini-field" for="resize-height-input">
-              <span>Rows (H)</span>
-              <input
-                type="number"
-                id="resize-height-input"
-                class="input-control input-compact"
-                min="1"
-                max="100"
-                value="17"
-              />
-            </label>
+      <section class="panel-section" id="challenges-panel-section" data-section-id="challenges">
+        <button type="button" class="section-collapse-header" aria-expanded="true">
+          <span class="section-title-text">Challenges (<span id="active-challenges-count">0</span>)</span>
+          <span class="section-chevron" aria-hidden="true">▾</span>
+        </button>
+        <div class="section-body">
+          <div class="section-subbar">
+            <span class="hint" id="role-eligibility-hint" style="margin:0; flex:1;">
+              Sign in &amp; join a hosted campaign to issue or answer challenges by role.
+            </span>
+            <button id="btn-open-challenge-modal" type="button" class="btn btn-primary btn-sm">
+              + Issue
+            </button>
           </div>
-          <button id="btn-apply-resize" type="button" class="btn btn-secondary btn-full">
-            Resize Grid
-          </button>
-          <p class="hint">
-            Expanding adds blank hexes; shrinking prompts before trimming hexes outside bounds.
+          <div id="challenges-list" class="challenges-list" style="margin-top:8px;"></div>
+        </div>
+      </section>
+
+      <section class="panel-section" data-section-id="interaction-mode">
+        <button type="button" class="section-collapse-header" aria-expanded="true">
+          <span class="section-title-text">Interaction Mode</span>
+          <span class="section-chevron" aria-hidden="true">▾</span>
+        </button>
+        <div class="section-body">
+          <div class="mode-toggle mode-toggle-4" role="group" aria-label="Editor interaction mode">
+            <button id="mode-select" class="mode-btn active" data-mode="select">
+              Select / Pan
+            </button>
+            <button id="mode-paint" class="mode-btn" data-mode="paint">
+              Paint Terrain
+            </button>
+            <button id="mode-region" class="mode-btn" data-mode="region">
+              Paint Region
+            </button>
+            <button id="mode-feature" class="mode-btn" data-mode="feature">
+              Place Feature
+            </button>
+          </div>
+          <p class="hint" id="mode-hint">
+            Click any hex to inspect; click and drag anywhere to pan the map.
           </p>
         </div>
       </section>
 
-      <section class="panel-section">
-        <h2>Terrain Presets</h2>
-        <div id="terrain-palette" class="palette-list"></div>
+      <section class="panel-section" data-section-id="territories-regions">
+        <button type="button" class="section-collapse-header" aria-expanded="true">
+          <span class="section-title-text">Territories &amp; Regions</span>
+          <span class="section-chevron" aria-hidden="true">▾</span>
+        </button>
+        <div class="section-body">
+          <div class="region-creator">
+            <input
+              type="text"
+              id="new-region-name"
+              class="input-control input-compact"
+              placeholder="Region name (e.g. Hive Volcanus)"
+            />
+            <input
+              type="color"
+              id="new-region-color"
+              class="color-picker-input"
+              value="#4b9e5f"
+              title="Choose region highlight color"
+            />
+            <button id="btn-create-region" type="button" class="btn btn-primary btn-sm">
+              + Add
+            </button>
+          </div>
+          <div id="region-palette" class="palette-list"></div>
+        </div>
       </section>
 
-      <section class="panel-section">
-        <h2>Feature Presets</h2>
-        <p class="hint">Select a feature, then click or drag across hexes to place it:</p>
-        <div id="feature-palette" class="palette-list"></div>
+      <section class="panel-section" data-section-id="map-overlays">
+        <button type="button" class="section-collapse-header" aria-expanded="true">
+          <span class="section-title-text">Map Overlays</span>
+          <span class="section-chevron" aria-hidden="true">▾</span>
+        </button>
+        <div class="section-body">
+          <div id="overlay-controls-list" class="overlay-list"></div>
+        </div>
+      </section>
+
+      <section class="panel-section" data-section-id="grid-dimensions">
+        <button type="button" class="section-collapse-header" aria-expanded="false">
+          <span class="section-title-text">Grid Dimensions</span>
+          <span class="section-chevron" aria-hidden="true">▾</span>
+        </button>
+        <div class="section-body">
+          <div class="resize-controls">
+            <div class="resize-inputs">
+              <label class="mini-field" for="resize-width-input">
+                <span>Cols (W)</span>
+                <input
+                  type="number"
+                  id="resize-width-input"
+                  class="input-control input-compact"
+                  min="1"
+                  max="100"
+                  value="17"
+                />
+              </label>
+              <label class="mini-field" for="resize-height-input">
+                <span>Rows (H)</span>
+                <input
+                  type="number"
+                  id="resize-height-input"
+                  class="input-control input-compact"
+                  min="1"
+                  max="100"
+                  value="17"
+                />
+              </label>
+            </div>
+            <button id="btn-apply-resize" type="button" class="btn btn-secondary btn-full">
+              Resize Grid
+            </button>
+            <p class="hint">
+              Expanding adds blank hexes; shrinking prompts before trimming hexes outside bounds.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel-section" data-section-id="terrain-presets">
+        <button type="button" class="section-collapse-header" aria-expanded="true">
+          <span class="section-title-text">Terrain Presets</span>
+          <span class="section-chevron" aria-hidden="true">▾</span>
+        </button>
+        <div class="section-body">
+          <div id="terrain-palette" class="palette-list"></div>
+        </div>
+      </section>
+
+      <section class="panel-section" data-section-id="feature-presets">
+        <button type="button" class="section-collapse-header" aria-expanded="true">
+          <span class="section-title-text">Feature Presets</span>
+          <span class="section-chevron" aria-hidden="true">▾</span>
+        </button>
+        <div class="section-body">
+          <p class="hint" style="margin-top:0;">Select a feature, then click or drag across hexes to place it:</p>
+          <div id="feature-palette" class="palette-list"></div>
+        </div>
       </section>
     </aside>
 
@@ -257,68 +321,88 @@
     </section>
 
     <!-- Right Sidebar: Hex Inspector -->
-    <aside class="panel panel-right">
-      <section class="panel-section">
-        <h2>Hex Inspector</h2>
-        <div id="inspector-empty" class="empty-state">
-          No hex selected. Click a hex on the grid to inspect or edit notes.
-        </div>
+    <aside id="right-sidebar" class="panel panel-right">
+      <div class="sidebar-chrome">
+        <button id="btn-collapse-right-sidebar" type="button" class="sidebar-collapse-btn" title="Collapse right sidebar" aria-label="Collapse right sidebar">
+          ▶
+        </button>
+        <span class="sidebar-chrome-title">Inspector</span>
+      </div>
 
-        <div id="inspector-content" class="inspector-content hidden">
-          <div class="inspector-header">
-            <span class="coord-badge" id="insp-key">00,00</span>
-            <span class="coord-sub" id="insp-coords">Col 0, Row 0</span>
+      <section class="panel-section" data-section-id="hex-inspector">
+        <button type="button" class="section-collapse-header" aria-expanded="true">
+          <span class="section-title-text">Hex Inspector</span>
+          <span class="section-chevron" aria-hidden="true">▾</span>
+        </button>
+        <div class="section-body">
+          <div id="inspector-empty" class="empty-state">
+            No hex selected. Click a hex on the grid to inspect or edit notes.
           </div>
 
-          <div class="field-group">
-            <label for="insp-terrain-select">Base Terrain</label>
-            <select id="insp-terrain-select" class="input-control"></select>
-          </div>
-
-          <div class="field-group">
-            <label for="insp-control-select">Territory / Region</label>
-            <select id="insp-control-select" class="input-control"></select>
-          </div>
-
-          <div class="field-group">
-            <label>State Flags</label>
-            <div class="state-pills">
-              <button type="button" id="insp-revealed-btn" class="pill pill-btn" title="Toggle fog of war on this hex">
-                Revealed
-              </button>
-              <button type="button" id="insp-contested-btn" class="pill pill-btn" title="Toggle contested flag on this hex">
-                Uncontested
-              </button>
+          <div id="inspector-content" class="inspector-content hidden">
+            <div class="inspector-header">
+              <span class="coord-badge" id="insp-key">00,00</span>
+              <span class="coord-sub" id="insp-coords">Col 0, Row 0</span>
             </div>
-          </div>
 
-          <div class="field-group">
-            <label>Features (<span id="insp-feature-count">0</span>)</label>
-            <ul id="insp-feature-list" class="feature-list"></ul>
-          </div>
+            <div class="field-group">
+              <label for="insp-terrain-select">Base Terrain</label>
+              <select id="insp-terrain-select" class="input-control"></select>
+            </div>
 
-          <div class="field-group">
-            <label for="insp-player-notes">Player Notes</label>
-            <textarea
-              id="insp-player-notes"
-              class="textarea-control"
-              rows="3"
-              placeholder="Visible to players when hex is revealed..."
-            ></textarea>
-          </div>
+            <div class="field-group">
+              <label for="insp-control-select">Territory / Region</label>
+              <select id="insp-control-select" class="input-control"></select>
+            </div>
 
-          <div class="field-group">
-            <label for="insp-gm-notes">GM Notes</label>
-            <textarea
-              id="insp-gm-notes"
-              class="textarea-control"
-              rows="3"
-              placeholder="Private Game Master annotations..."
-            ></textarea>
+            <div class="field-group">
+              <label>State Flags</label>
+              <div class="state-pills">
+                <button type="button" id="insp-revealed-btn" class="pill pill-btn" title="Toggle fog of war on this hex">
+                  Revealed
+                </button>
+                <button type="button" id="insp-contested-btn" class="pill pill-btn" title="Toggle contested flag on this hex">
+                  Uncontested
+                </button>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label>Features (<span id="insp-feature-count">0</span>)</label>
+              <ul id="insp-feature-list" class="feature-list"></ul>
+            </div>
+
+            <div class="field-group">
+              <label for="insp-player-notes">Player Notes</label>
+              <textarea
+                id="insp-player-notes"
+                class="textarea-control"
+                rows="3"
+                placeholder="Visible to players when hex is revealed..."
+              ></textarea>
+            </div>
+
+            <div class="field-group">
+              <label for="insp-gm-notes">GM Notes</label>
+              <textarea
+                id="insp-gm-notes"
+                class="textarea-control"
+                rows="3"
+                placeholder="Private Game Master annotations..."
+              ></textarea>
+            </div>
           </div>
         </div>
       </section>
     </aside>
+
+    <!-- Right Sidebar Collapsed Strip -->
+    <div id="right-sidebar-rail" class="sidebar-rail sidebar-rail-right" aria-label="Expand inspector sidebar">
+      <button id="btn-expand-right-sidebar" type="button" class="rail-toggle-btn" title="Expand right sidebar">
+        <span class="rail-arrow">◀</span>
+        <span class="rail-label">Inspector</span>
+      </button>
+    </div>
   </main>
 
   <!-- PNG Export Dialogue Modal -->
@@ -346,7 +430,6 @@
     </div>
   </div>
 
-
   <!-- Host New Campaign Modal (Streamlined: Campaign Name + Starting Phase only) -->
   <div id="host-campaign-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="host-modal-title">
     <div class="modal-card">
@@ -356,7 +439,7 @@
       </div>
       <div class="modal-body">
         <p class="hint" style="margin-top:0;">
-          Publishes your currently loaded map to Supabase and generates a shareable Discord invite link. After hosting, connect your Discord server in <strong>GM Bot Role Mapping</strong> to assign region permissions by Discord role.
+          Publishes your currently loaded map to Supabase and generates a shareable Discord invite link. After hosting, connect your Discord server in <strong>GM Bot Role &amp; Channel Setup</strong> to assign region permissions and challenge notifications.
         </p>
         <div class="field-group">
           <label for="host-campaign-title">Campaign Name</label>
@@ -410,7 +493,6 @@
       </div>
     </div>
   </div>
-
 
   <!-- Issue Challenge Modal -->
   <div id="issue-challenge-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="challenge-modal-title">

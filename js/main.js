@@ -32,7 +32,8 @@ import {
   fetchCampaignChallenges,
   createCampaignChallenge,
   updateCampaignChallenge,
-  subscribeToChallengeUpdates
+  subscribeToChallengeUpdates,
+  postDiscordChallengeNotification
 } from "./supabaseClient.js";
 
 const store = new EditorStore();
@@ -132,6 +133,7 @@ const gmRoleConfigBoxEl = document.getElementById("gm-role-config-box");
 const btnSyncBotGuilds = document.getElementById("btn-sync-bot-guilds");
 const gmGuildSelect = document.getElementById("gm-guild-select");
 const gmGuildIdInput = document.getElementById("gm-guild-id-input");
+const gmNotifyChannelSelect = document.getElementById("gm-notify-channel-select");
 const gmServerRolesInput = document.getElementById("gm-server-roles-input");
 const gmRoleRegionMappingsEl = document.getElementById("gm-role-region-mappings");
 const btnSaveRoleConfig = document.getElementById("btn-save-role-config");
@@ -149,6 +151,113 @@ const chalOriginHexInput = document.getElementById("chal-origin-hex");
 const chalTargetHexInput = document.getElementById("chal-target-hex");
 const chalPhaseSelect = document.getElementById("chal-phase-select");
 const btnSubmitChallenge = document.getElementById("btn-submit-challenge");
+
+
+// =========================================================
+// Collapsible Sidebar Sections & Full Sidebar Collapse Rails
+// =========================================================
+const SECTION_COLLAPSE_STORAGE_KEY = "mapageddon.v3.2.2.collapsedSections";
+const SIDEBAR_COLLAPSE_STORAGE_KEY = "mapageddon.v3.2.2.sidebarState";
+
+function loadCollapsedSectionsMap() {
+  try {
+    const raw = localStorage.getItem(SECTION_COLLAPSE_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveCollapsedSectionsMap(mapObj) {
+  try {
+    localStorage.setItem(SECTION_COLLAPSE_STORAGE_KEY, JSON.stringify(mapObj));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function initCollapsibleSections() {
+  const savedMap = loadCollapsedSectionsMap();
+  const sections = document.querySelectorAll(".panel-section[data-section-id]");
+
+  for (const section of sections) {
+    const sectionId = section.dataset.sectionId;
+    const headerBtn = section.querySelector(".section-collapse-header");
+    if (!sectionId || !headerBtn) continue;
+
+    const defaultCollapsed = headerBtn.getAttribute("aria-expanded") === "false";
+    const isCollapsed = sectionId in savedMap ? Boolean(savedMap[sectionId]) : defaultCollapsed;
+
+    section.classList.toggle("is-collapsed", isCollapsed);
+    headerBtn.setAttribute("aria-expanded", String(!isCollapsed));
+
+    headerBtn.addEventListener("click", () => {
+      const nextCollapsed = !section.classList.contains("is-collapsed");
+      section.classList.toggle("is-collapsed", nextCollapsed);
+      headerBtn.setAttribute("aria-expanded", String(!nextCollapsed));
+      const latest = loadCollapsedSectionsMap();
+      latest[sectionId] = nextCollapsed;
+      saveCollapsedSectionsMap(latest);
+    });
+  }
+}
+
+function initSidebarCollapseControls() {
+  const workspaceEl = document.getElementById("workspace-root");
+  const btnCollapseLeft = document.getElementById("btn-collapse-left-sidebar");
+  const btnExpandLeft = document.getElementById("btn-expand-left-sidebar");
+  const btnCollapseRight = document.getElementById("btn-collapse-right-sidebar");
+  const btnExpandRight = document.getElementById("btn-expand-right-sidebar");
+  if (!workspaceEl) return;
+
+  let state = { left: false, right: false };
+  try {
+    const raw = localStorage.getItem(SIDEBAR_COLLAPSE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      state = { left: Boolean(parsed?.left), right: Boolean(parsed?.right) };
+    }
+  } catch {
+    // ignore
+  }
+
+  function applySidebarState() {
+    workspaceEl.classList.toggle("left-collapsed", state.left);
+    workspaceEl.classList.toggle("right-collapsed", state.right);
+    try {
+      localStorage.setItem(SIDEBAR_COLLAPSE_STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // ignore
+    }
+    // Re-center / fit viewport slightly after CSS transition completes
+    setTimeout(() => {
+      if (typeof resetViewport === "function") {
+        resetViewport(true);
+      }
+    }, 240);
+  }
+
+  workspaceEl.classList.toggle("left-collapsed", state.left);
+  workspaceEl.classList.toggle("right-collapsed", state.right);
+
+  btnCollapseLeft?.addEventListener("click", () => {
+    state.left = true;
+    applySidebarState();
+  });
+  btnExpandLeft?.addEventListener("click", () => {
+    state.left = false;
+    applySidebarState();
+  });
+  btnCollapseRight?.addEventListener("click", () => {
+    state.right = true;
+    applySidebarState();
+  });
+  btnExpandRight?.addEventListener("click", () => {
+    state.right = false;
+    applySidebarState();
+  });
+}
 
 let statusTimer = null;
 
@@ -1047,6 +1156,50 @@ function getRegionName(regionId) {
   return found ? found.name : regionId;
 }
 
+function renderNotifyChannelDropdown() {
+  if (!gmNotifyChannelSelect) return;
+  const currentChannelId = store.notifyChannelId || "";
+  const currentChannelName = store.notifyChannelName || "";
+  const channels = Array.isArray(store.guildChannels) ? store.guildChannels : [];
+
+  gmNotifyChannelSelect.innerHTML = "";
+  const offOpt = document.createElement("option");
+  offOpt.value = "";
+  offOpt.textContent = "— Off (No Discord channel posts) —";
+  gmNotifyChannelSelect.appendChild(offOpt);
+
+  for (const ch of channels) {
+    const opt = document.createElement("option");
+    opt.value = ch.id;
+    opt.textContent = `#${ch.name}`;
+    gmNotifyChannelSelect.appendChild(opt);
+  }
+
+  if (currentChannelId && !channels.some((c) => c.id === currentChannelId)) {
+    const savedOpt = document.createElement("option");
+    savedOpt.value = currentChannelId;
+    savedOpt.textContent = currentChannelName ? `#${currentChannelName} (Saved)` : `Channel ID: ${currentChannelId}`;
+    gmNotifyChannelSelect.appendChild(savedOpt);
+  }
+
+  gmNotifyChannelSelect.value = currentChannelId;
+}
+
+gmNotifyChannelSelect?.addEventListener("change", () => {
+  const chosenId = gmNotifyChannelSelect.value;
+  const matched = (store.guildChannels || []).find((c) => c.id === chosenId);
+  const chosenName = matched ? matched.name : (chosenId ? store.notifyChannelName : "");
+  store.setDiscordGuildConfig({
+    notifyChannelId: chosenId,
+    notifyChannelName: chosenName
+  });
+  if (chosenId) {
+    setStatus(`Challenge notifications set to #${chosenName || chosenId}. Click "Save Campaign" to persist.`, "info");
+  } else {
+    setStatus("Discord challenge notifications disabled.", "info");
+  }
+});
+
 function renderRoleMappingConfig() {
   const isOrganizer = store.activeCampaign && store.getActiveRole() === "organizer";
   gmRoleConfigBoxEl.classList.toggle("hidden", !isOrganizer);
@@ -1054,6 +1207,7 @@ function renderRoleMappingConfig() {
 
   if (document.activeElement !== gmGuildIdInput) gmGuildIdInput.value = store.discordGuildId || "";
   if (document.activeElement !== gmServerRolesInput) gmServerRolesInput.value = (store.serverRoles || []).join(", ");
+  renderNotifyChannelDropdown();
 
   const regions = store.getRegions();
   gmRoleRegionMappingsEl.innerHTML = "";
@@ -1134,6 +1288,7 @@ async function runBotGuildSync(explicitGuildId = "") {
     }
     const nextGuildId = res.guildId || guildIdToUse;
     const nextRoles = Array.isArray(res.serverRoles) && res.serverRoles.length > 0 ? res.serverRoles : store.serverRoles;
+    const nextChannels = Array.isArray(res.channels) ? res.channels : store.guildChannels;
     const nextMap = { ...(store.roleRegionMap || {}) };
     for (const rName of nextRoles) {
       if (!(rName in nextMap)) {
@@ -1141,12 +1296,17 @@ async function runBotGuildSync(explicitGuildId = "") {
         nextMap[rName] = store.getRegions().some((reg) => reg.id === slug) ? slug : "";
       }
     }
-    store.setDiscordGuildConfig({ guildId: nextGuildId, serverRoles: nextRoles, roleRegionMap: nextMap });
+    store.setDiscordGuildConfig({
+      guildId: nextGuildId,
+      serverRoles: nextRoles,
+      roleRegionMap: nextMap,
+      guildChannels: nextChannels
+    });
     if (Array.isArray(res.roles) && res.roles.length > 0 && store.user) {
       store.setMemberRoles(store.user.id, res.roles);
     }
     renderGuildDropdown(syncedDiscordGuilds);
-    setStatus(`Synced ${nextRoles.length} server roles from Discord!`, "success");
+    setStatus(`Synced ${nextRoles.length} roles and ${nextChannels.length} channels from Discord!`, "success");
   } catch (err) {
     setStatus(err.message || "Bot role sync failed.", "error");
   } finally {
@@ -1267,6 +1427,11 @@ function renderChallengesPanel() {
           await updateCampaignChallenge(chal.id, { status: "RESOLVED", winner_side: "attacker" });
           if (store.activeCampaign) await saveHostedCampaign(store.activeCampaign.id, { mapData: store.map });
           await refreshCampaignChallenges(store.activeCampaign.id);
+          await dispatchChallengeDiscordPost({
+            eventType: "RESOLVED",
+            challenge: chal,
+            winnerRegionName: getRegionName(chal.attacker_region_id)
+          });
           setStatus(`Resolved: Attacker claimed ${chal.target_hex}.`, "success");
         } catch (err) {
           setStatus(err.message || "Could not resolve challenge.", "error");
@@ -1285,6 +1450,11 @@ function renderChallengesPanel() {
           await updateCampaignChallenge(chal.id, { status: "RESOLVED", winner_side: "defender" });
           if (store.activeCampaign) await saveHostedCampaign(store.activeCampaign.id, { mapData: store.map });
           await refreshCampaignChallenges(store.activeCampaign.id);
+          await dispatchChallengeDiscordPost({
+            eventType: "RESOLVED",
+            challenge: chal,
+            winnerRegionName: getRegionName(chal.target_region_id)
+          });
           setStatus(`Resolved: Defender held ${chal.target_hex} / took ${chal.origin_hex}.`, "success");
         } catch (err) {
           setStatus(err.message || "Could not resolve challenge.", "error");
@@ -1296,6 +1466,49 @@ function renderChallengesPanel() {
     }
 
     challengesListEl.appendChild(card);
+  }
+}
+
+
+async function dispatchChallengeDiscordPost({ eventType, challenge, winnerRegionName = "" }) {
+  const channelId = store.notifyChannelId || store.map?.discordConfig?.notifyChannelId || "";
+  if (!channelId || !store.activeCampaign) return;
+
+  const campTitle = store.activeCampaign.title || store.map?.title || "Crusade Campaign";
+  const attackerRegion = getRegionName(challenge.attacker_region_id);
+  const defenderRegion = getRegionName(challenge.target_region_id);
+  const mapUrl = window.location.origin + window.location.pathname;
+
+  let embed;
+  if (eventType === "ISSUED") {
+    embed = {
+      title: `⚔️ Territory Challenge Issued — ${campTitle}`,
+      description: `**${attackerRegion}** (\`${challenge.origin_hex}\`) has challenged **${defenderRegion}** (\`${challenge.target_hex}\`)!`,
+      color: 0xf59e0b,
+      fields: [
+        { name: "Challenger", value: challenge.attacker_name || "Commander", inline: true },
+        { name: "Phase", value: `Phase ${challenge.phase || 1}`, inline: true },
+        { name: "Contested Hex", value: `\`${challenge.target_hex}\``, inline: true }
+      ],
+      footer: { text: `Mapageddon GxG • Open map: ${mapUrl}` }
+    };
+  } else {
+    embed = {
+      title: `🏆 Territory Challenge Resolved — ${campTitle}`,
+      description: `**${winnerRegionName}** won the battle for \`${challenge.target_hex}\` (${attackerRegion} vs ${defenderRegion})!`,
+      color: 0x22c55e,
+      fields: [
+        { name: "Challenger", value: challenge.attacker_name || "Commander", inline: true },
+        { name: "Defender", value: challenge.defender_name || "Defender", inline: true },
+        { name: "Phase", value: `Phase ${challenge.phase || 1}`, inline: true }
+      ],
+      footer: { text: `Mapageddon GxG • Map updated live` }
+    };
+  }
+
+  const res = await postDiscordChallengeNotification({ channelId, embed });
+  if (!res?.ok && !res?.skipped) {
+    console.warn("Discord challenge notification warning:", res?.error);
   }
 }
 
@@ -1362,7 +1575,7 @@ btnSubmitChallenge.addEventListener("click", async () => {
 
   try {
     btnSubmitChallenge.disabled = true;
-    await createCampaignChallenge({
+    const createdChal = await createCampaignChallenge({
       campaign_id: store.activeCampaign.id,
       attacker_user_id: store.user.id,
       attacker_name: profile?.username || "Challenger",
@@ -1375,6 +1588,10 @@ btnSubmitChallenge.addEventListener("click", async () => {
     });
     closeIssueChallengeModal();
     await refreshCampaignChallenges(store.activeCampaign.id);
+    await dispatchChallengeDiscordPost({
+      eventType: "ISSUED",
+      challenge: createdChal
+    });
     setStatus(`Challenge posted: [${originHex}] → [${targetHex}]!`, "success");
   } catch (err) {
     setStatus(err.message || "Could not post challenge.", "error");
@@ -1629,6 +1846,8 @@ window.addEventListener("unhandledrejection", (ev) => {
 });
 
 try {
+  initCollapsibleSections();
+  initSidebarCollapseControls();
   initPresetLists();
   store.subscribe(() => {
     try {
